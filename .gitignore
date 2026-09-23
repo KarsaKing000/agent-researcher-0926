@@ -1,0 +1,18 @@
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 虚拟环境
+.venv/
+venv/
+
+# IDE
+.idea/
+.vscode/
+
+# 环境变量（含密钥，永远不要提交）
+.env
+
+# 程序生成的数据产物
+books.json
+books.csv
