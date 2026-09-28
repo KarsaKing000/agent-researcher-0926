@@ -60,3 +60,6 @@ def validate_books(books: list[dict]) -> list[dict]:
         valid_books.append(book)
 
     return valid_books
+
+
+
