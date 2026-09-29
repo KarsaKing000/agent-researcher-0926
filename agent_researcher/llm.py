@@ -10,6 +10,10 @@ class LLMClient(ABC):
     def chat(self, messages):
         pass
 
+    @abstractmethod
+    def decide(self,state):
+        pass
+
 
 class MockLLMClient(LLMClient):
 
@@ -17,3 +21,14 @@ class MockLLMClient(LLMClient):
 
         return "mock response"
 
+    def decide(self,state):
+
+        from agent_researcher.schemas import AgentAction
+
+        return AgentAction(
+            action_type="tool_call",
+            tool_name="test_tool",
+            arguments={
+                "value":1
+            }
+        )

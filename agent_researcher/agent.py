@@ -30,4 +30,18 @@ class ResearchAgent:
             **action.arguments
         )
 
-    
+    def run_once(self, state):
+
+        action = self.llm.decide(
+            state
+        )
+
+        if action.action_type == "tool_call":
+
+            result = self.execute_action(action)
+
+            state.tool_results.append(result)
+
+        else:
+
+            state.finished = True
