@@ -1,0 +1,33 @@
+from agent_researcher.schemas import AgentAction
+
+
+class ResearchAgent:
+
+    def __init__(self, llm, registry):
+
+        self.llm = llm
+        self.registry = registry
+
+
+    def execute_action(self, action: AgentAction):
+
+        if action.action_type != "tool_call":
+            return None
+
+
+        tool = self.registry.get(
+            action.tool_name
+        )
+
+
+        if tool is None:
+            raise ValueError(
+                f"Unknown tool: {action.tool_name}"
+            )
+
+
+        return tool.run(
+            **action.arguments
+        )
+
+    
