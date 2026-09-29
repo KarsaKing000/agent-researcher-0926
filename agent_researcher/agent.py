@@ -3,10 +3,18 @@ from agent_researcher.schemas import AgentAction
 
 class ResearchAgent:
 
-    def __init__(self, llm, registry):
+    def __init__(
+            self,
+            llm,
+            registry,
+            critic=None,
+            fact_checker=None
+    ):
 
         self.llm = llm
         self.registry = registry
+        self.critic = critic
+        self.fact_checker = fact_checker
 
 
     def execute_action(self, action: AgentAction):
@@ -61,3 +69,26 @@ def run_task(self, task):
 
 
     return state.tool_results
+
+
+def review_result(self, result):
+
+    critique = None
+
+    facts = None
+
+
+    if self.critic:
+
+        critique = self.critic.review(result)
+
+
+    if self.fact_checker:
+
+        facts = self.fact_checker.check(result)
+
+
+    return {
+        "critique": critique,
+        "facts": facts
+    }
