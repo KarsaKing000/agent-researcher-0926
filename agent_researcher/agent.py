@@ -45,3 +45,19 @@ class ResearchAgent:
         else:
 
             state.finished = True
+
+
+def run_task(self, task):
+
+    from agent_researcher.state import AgentState
+
+
+    state = AgentState(
+        task=task
+    )
+
+
+    self.run_once(state)
+
+
+    return state.tool_results
