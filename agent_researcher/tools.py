@@ -16,6 +16,22 @@ class Tool(ABC):
         raise NotImplementedError
 
 
+class CallableTool(Tool):
+    """Adapt a normal Python callable to the Agent Tool contract."""
+
+    def __init__(self, name, description, input_schema, function, tags=None):
+        if not callable(function):
+            raise TypeError("function must be callable")
+        self.name = name
+        self.description = description
+        self.input_schema = input_schema
+        self.function = function
+        self.tags = list(tags or [])
+
+    def run(self, **kwargs) -> dict:
+        return self.function(**kwargs)
+
+
 class FetchWebpageTool(Tool):
     name = "fetch_webpage"
     description = (

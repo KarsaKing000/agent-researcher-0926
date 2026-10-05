@@ -1,4 +1,5 @@
 import asyncio
+import time
 from typing import Any
 
 from agent_researcher.schemas import AgentAction
@@ -17,6 +18,7 @@ class ResearchAgent:
         fact_checker=None,
         writer: Writer | None = None,
         max_steps: int = 8,
+        tracer=None,
     ):
         if max_steps < 1:
             raise ValueError("max_steps must be at least 1")
@@ -26,6 +28,7 @@ class ResearchAgent:
         self.fact_checker = fact_checker
         self.writer = writer or Writer()
         self.max_steps = max_steps
+        self.tracer = tracer
 
     def execute_action(self, action: AgentAction) -> Any:
         if action.action_type != "tool_call":
@@ -33,6 +36,8 @@ class ResearchAgent:
         tool = self.registry.get(action.tool_name)
         if tool is None:
             raise ValueError(f"Unknown tool: {action.tool_name}")
+        if hasattr(self.registry, "call"):
+            return self.registry.call(action.tool_name, action.arguments)
         return tool.run(**action.arguments)
 
     def review_result(self, result: Any) -> dict[str, Any]:
@@ -46,7 +51,17 @@ class ResearchAgent:
             return state
 
         state.status = "running"
+        decision_started = time.time()
         action = self.llm.decide(state)
+        if self.tracer:
+            self.tracer.record(
+                "llm",
+                "decide",
+                started_at=decision_started,
+                duration_ms=(time.time() - decision_started) * 1000,
+                input_value=state.messages,
+                output_value=action,
+            )
         if not isinstance(action, AgentAction):
             raise TypeError("LLM decide() must return AgentAction")
         state.last_action = action
@@ -60,7 +75,18 @@ class ResearchAgent:
             return state
 
         try:
+            tool_started = time.time()
             result = self.execute_action(action)
+            if self.tracer:
+                self.tracer.record(
+                    "tool",
+                    action.tool_name or "unknown",
+                    started_at=tool_started,
+                    duration_ms=(time.time() - tool_started) * 1000,
+                    attributes={"iteration": state.iteration},
+                    input_value=action.arguments,
+                    output_value=result,
+                )
         except Exception as error:
             state.errors.append(str(error))
             state.add_message("tool", {"error": str(error)})
