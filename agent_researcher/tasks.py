@@ -13,3 +13,7 @@ class ResearchTask:
     )
 
     completed: bool = False
+
+    status: str = "pending"
+
+    error: str | None = None
