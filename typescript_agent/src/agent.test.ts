@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { TypeScriptAgent, type AgentEvent, type Planner, type Tool } from "./agent.js";
+import { buildServer } from "./server.js";
+
+test("Agent SDK runs tools, emits events, and returns a final answer", async () => {
+  const tool: Tool = {
+    name: "echo",
+    description: "Return text",
+    inputSchema: { type: "object" },
+    async run({ value }) {
+      return { value };
+    },
+  };
+  const planner: Planner = {
+    async decide(state) {
+      if (state.toolResults.length === 0) {
+        return { type: "tool_call", name: "echo", arguments: { value: "result" } };
+      }
+      return { type: "final", content: "complete" };
+    },
+  };
+  const events: AgentEvent[] = [];
+  const state = await new TypeScriptAgent(planner, [tool]).run("test", {
+    onEvent: (event) => events.push(event),
+  });
+
+  assert.equal(state.status, "completed");
+  assert.equal(state.answer, "complete");
+  assert.deepEqual(events.map(({ type }) => type), [
+    "run.started",
+    "decision",
+    "tool.started",
+    "tool.completed",
+    "decision",
+    "run.completed",
+  ]);
+});
+
+test("Fastify streams Agent events and validates research input", async () => {
+  const app = buildServer();
+  try {
+    const invalid = await app.inject({ method: "POST", url: "/api/research", payload: { task: "  " } });
+    assert.equal(invalid.statusCode, 400);
+
+    const response = await app.inject({ method: "POST", url: "/api/research", payload: { task: "RAG" } });
+    assert.equal(response.statusCode, 200);
+    assert.match(response.headers["content-type"] ?? "", /text\/event-stream/);
+    assert.match(response.body, /run\.started/);
+    assert.match(response.body, /tool\.completed/);
+    assert.match(response.body, /run\.completed/);
+  } finally {
+    await app.close();
+  }
+});

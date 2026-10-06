@@ -16,3 +16,8 @@ venv/
 # 程序生成的数据产物
 books.json
 books.csv
+
+# Node.js / TypeScript build artifacts
+node_modules/
+dist/
+npm-debug.log*
