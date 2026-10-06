@@ -14,6 +14,8 @@ class ToolRegistry:
             raise ValueError("A tool must define a non-empty name")
         if not callable(getattr(tool, "run", None)):
             raise TypeError("A tool must provide a callable run() method")
+        if tool.name in self.tools:
+            raise ValueError(f"Tool is already registered: {tool.name}")
         self.tools[tool.name] = tool
         return tool
 
@@ -77,6 +79,12 @@ class ToolRegistry:
         if missing:
             raise ValueError(f"Missing required arguments for {name}: {missing}")
         properties = schema.get("properties", {})
+        if schema.get("additionalProperties") is False:
+            unexpected = set(arguments) - set(properties)
+            if unexpected:
+                raise ValueError(
+                    f"Unexpected arguments for {name}: {sorted(unexpected)}"
+                )
         for key, value in arguments.items():
             definition = properties.get(key, {})
             expected = definition.get("type")
@@ -84,6 +92,18 @@ class ToolRegistry:
                 raise TypeError(
                     f"Argument {key!r} for {name} must be {expected}"
                 )
+            if isinstance(value, str):
+                if len(value) < definition.get("minLength", 0):
+                    raise ValueError(f"Argument {key!r} for {name} is too short")
+                if len(value) > definition.get("maxLength", float("inf")):
+                    raise ValueError(f"Argument {key!r} for {name} is too long")
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                if value < definition.get("minimum", float("-inf")):
+                    raise ValueError(f"Argument {key!r} for {name} is below minimum")
+                if value > definition.get("maximum", float("inf")):
+                    raise ValueError(f"Argument {key!r} for {name} exceeds maximum")
+            if "enum" in definition and value not in definition["enum"]:
+                raise ValueError(f"Argument {key!r} for {name} is not an allowed value")
         return tool.run(**arguments)
 
 

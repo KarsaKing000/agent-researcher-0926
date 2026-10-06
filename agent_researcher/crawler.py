@@ -1,6 +1,9 @@
+import ipaddress
+import socket
+from urllib.parse import urljoin, urlsplit
+
 import requests
 from lxml import html
-from urllib.parse import urljoin
 from agent_researcher.config import REQUEST_TIMEOUT
 from agent_researcher.exceptions import FetchError
 import logging
@@ -16,11 +19,25 @@ def fetch_webpage(url:str) -> dict:
         "User-Agent": "AgentResearcher/0.2"
     }
     try:
-        response = requests.get(
-            url,
-            timeout=REQUEST_TIMEOUT,
-            headers=headers,
-        )
+        current_url = url
+        response = None
+        for redirect_count in range(6):
+            _validate_public_http_url(current_url)
+            response = requests.get(
+                current_url,
+                timeout=REQUEST_TIMEOUT,
+                headers=headers,
+                allow_redirects=False,
+            )
+            if response.status_code not in {301, 302, 303, 307, 308}:
+                break
+            location = response.headers.get("Location")
+            if not location or redirect_count == 5:
+                raise FetchError("Redirect target is missing or redirect limit was reached")
+            current_url = urljoin(current_url, location)
+
+        if response is None:
+            raise FetchError("No response received")
         response.raise_for_status()
 
         content_type = response.headers.get("Content-type","")
@@ -39,8 +56,40 @@ def fetch_webpage(url:str) -> dict:
         }
     except requests.RequestException as error:
         raise FetchError(
-            f"Failed to fetch {url}: {error}"
+            f"Failed to fetch host {urlsplit(url).hostname}: {type(error).__name__}"
         ) from error
+
+
+def _validate_public_http_url(url: str) -> None:
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as error:
+        raise FetchError("Invalid URL") from error
+
+    if parsed.scheme.lower() not in {"http", "https"} or not hostname:
+        raise FetchError("Only absolute HTTP(S) URLs are supported")
+    if parsed.username is not None or parsed.password is not None:
+        raise FetchError("URLs with embedded credentials are not allowed")
+    if port is not None and port not in {80, 443}:
+        raise FetchError("Only standard HTTP(S) ports are allowed")
+
+    try:
+        addresses = [ipaddress.ip_address(hostname)]
+    except ValueError:
+        try:
+            resolved = socket.getaddrinfo(
+                hostname,
+                port or (443 if parsed.scheme.lower() == "https" else 80),
+                type=socket.SOCK_STREAM,
+            )
+            addresses = [ipaddress.ip_address(item[4][0]) for item in resolved]
+        except (OSError, ValueError) as error:
+            raise FetchError("URL host could not be resolved safely") from error
+
+    if not addresses or any(not address.is_global for address in addresses):
+        raise FetchError("Private and non-public network destinations are not allowed")
 
 def parse_books(html_text:str,base_url:str) -> list[dict]:
     tree = html.fromstring(html_text)

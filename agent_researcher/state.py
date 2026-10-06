@@ -25,6 +25,7 @@ class AgentState:
     errors: list[str] = field(default_factory=list)
     reviews: list[Any] = field(default_factory=list)
     last_action: Any = None
+    pending_approval: dict[str, Any] | None = None
     memory: ResearchContextMemory = field(default_factory=ResearchContextMemory)
 
     def add_message(self, role: str, content: Any) -> None:
@@ -33,6 +34,7 @@ class AgentState:
     def stop(self, status: str, answer: str | None = None) -> None:
         self.finished = True
         self.status = status
+        self.pending_approval = None
         if answer is not None:
             self.final_answer = answer
 
