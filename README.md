@@ -51,7 +51,13 @@ to the evaluation pipeline can be checked without API keys.
 - [Evaluation report](docs/EVALUATION_REPORT.md)
 - [Cloud deployment](deploy/README.md)
 - [LangGraph adapter](agent_researcher/langgraph_runtime.py)
+- [Resume project description](docs/RESUME_PROJECT.md)
+- [Interview preparation](docs/INTERVIEW_PREPARATION.md)
+- [Final release checklist](docs/RELEASE_CHECKLIST.md)
 
 LangGraph is optional. Install `requirements-langgraph.txt` when a deployment
 needs a graph runtime with persistence or resumable execution; the local
 runtime remains the fallback when it is absent.
+
+For a complete local release verification, run
+`powershell -ExecutionPolicy Bypass -File scripts/verify_release.ps1`.
