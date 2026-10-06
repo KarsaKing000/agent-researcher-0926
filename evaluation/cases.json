@@ -1,0 +1,20 @@
+[
+  {
+    "case_id": "rag-grounding",
+    "task": "RAG",
+    "expected_answer_contains": ["retrieves", "grounded"],
+    "expected_facts": ["RAG retrieves evidence before generation."]
+  },
+  {
+    "case_id": "tool-safety",
+    "task": "tool security",
+    "expected_answer_contains": ["validated", "grounded"],
+    "expected_facts": ["Tool calls are validated before execution."]
+  },
+  {
+    "case_id": "workflow-state",
+    "task": "workflow state",
+    "expected_answer_contains": ["state", "grounded"],
+    "expected_facts": ["Workflow state is persisted between steps."]
+  }
+]

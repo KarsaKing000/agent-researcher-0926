@@ -24,7 +24,7 @@ function eventDetail(event: AgentEvent): string {
     case "tool.started":
       return event.name;
     case "tool.completed":
-      return `${event.name} · ${Math.round(event.durationMs)} ms`;
+      return `${event.name} in ${Math.round(event.durationMs)} ms`;
     case "run.completed":
     case "run.max_steps":
       return event.answer;
@@ -137,7 +137,7 @@ export function App() {
             <div className="form-footer">
               <span>{task.length}/500</span>
               <button className="run-button" type="submit" disabled={!task.trim() || running || !apiOnline}>
-                {running ? "Researching…" : "Start research"}
+                {running ? "Researching..." : "Start research"}
               </button>
             </div>
           </form>

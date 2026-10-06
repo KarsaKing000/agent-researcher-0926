@@ -1,0 +1,2 @@
+# Optional T59 runtime adapter. The base runtime stays dependency-free.
+langgraph>=1.2,<2
