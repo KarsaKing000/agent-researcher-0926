@@ -1,0 +1,11 @@
+show_banner
+get_research_topic
+show_plan
+create_research_task
+start_research
+create_research_plan
+fetch_webpage
+get_first_value
+parse_books
+show_web_result
+show_book

@@ -1,0 +1,45 @@
+{
+  "total": 3,
+  "passed": 3,
+  "pass_rate": 1.0,
+  "results": [
+    {
+      "case_id": "rag-grounding",
+      "passed": true,
+      "answer": "RAG retrieves evidence before generation. The answer is grounded in the retrieved fact.",
+      "missing_answer_terms": [],
+      "missing_facts": [],
+      "status": "completed",
+      "answer_coverage": 1.0,
+      "fact_coverage": 1.0,
+      "faithfulness": 1.0,
+      "quality_score": 1.0
+    },
+    {
+      "case_id": "tool-safety",
+      "passed": true,
+      "answer": "Tool calls are validated before execution. The answer is grounded in the retrieved fact.",
+      "missing_answer_terms": [],
+      "missing_facts": [],
+      "status": "completed",
+      "answer_coverage": 1.0,
+      "fact_coverage": 1.0,
+      "faithfulness": 1.0,
+      "quality_score": 1.0
+    },
+    {
+      "case_id": "workflow-state",
+      "passed": true,
+      "answer": "Workflow state is persisted between steps. The answer is grounded in the retrieved fact.",
+      "missing_answer_terms": [],
+      "missing_facts": [],
+      "status": "completed",
+      "answer_coverage": 1.0,
+      "fact_coverage": 1.0,
+      "faithfulness": 1.0,
+      "quality_score": 1.0
+    }
+  ],
+  "runtime": "deterministic-local",
+  "dataset": "evaluation/cases.json"
+}
