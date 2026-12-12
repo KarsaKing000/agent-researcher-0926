@@ -37,6 +37,13 @@ h1 { margin: 0; font-size: 30px; line-height: 1.15; }
 
 .workspace-grid { display: grid; grid-template-columns: minmax(280px, 0.78fr) minmax(0, 1.22fr); gap: 28px; padding-top: 24px; align-items: start; }
 .task-panel, .activity-panel { min-width: 0; }
+.runtime-switch { display: inline-flex; gap: 4px; margin: 0 0 16px; padding: 3px; border: 1px solid #cbd7d7; border-radius: 6px; background: #eef3f3; }
+.runtime-option { border: 0; border-radius: 4px; padding: 6px 11px; background: transparent; color: #526364; font-size: 12px; font-weight: 650; cursor: pointer; }
+.runtime-option:hover:not(:disabled) { color: #126b66; }
+.runtime-option.selected { background: #fff; color: #126b66; box-shadow: 0 1px 2px rgba(18, 107, 102, 0.16); }
+.runtime-option:disabled { cursor: not-allowed; opacity: 0.6; }
+.runtime-hint { margin: -6px 0 14px; color: #8c5a33; font-size: 12px; line-height: 1.5; }
+.runtime-hint code { font-size: 11px; }
 .task-panel label { display: block; margin: 0 0 9px; font-size: 14px; font-weight: 700; }
 .task-panel textarea { display: block; width: 100%; min-height: 136px; resize: vertical; border: 1px solid #cbd7d7; border-radius: 6px; padding: 12px; color: inherit; background: white; line-height: 1.5; outline: none; }
 .task-panel textarea:focus { border-color: #16736d; box-shadow: 0 0 0 3px #d6eeeb; }

@@ -37,6 +37,21 @@ test("Agent SDK runs tools, emits events, and returns a final answer", async () 
   ]);
 });
 
+test("Fastify exposes the Python runtime probe", async () => {
+  const app = buildServer();
+  try {
+    const response = await app.inject({ method: "GET", url: "/api/agent/runtime" });
+    assert.equal(response.statusCode, 200);
+    const payload = response.json() as {
+      python: { available: boolean; executable: string };
+    };
+    assert.equal(typeof payload.python.available, "boolean");
+    assert.equal(typeof payload.python.executable, "string");
+  } finally {
+    await app.close();
+  }
+});
+
 test("Fastify streams Agent events and validates research input", async () => {
   const app = buildServer();
   try {

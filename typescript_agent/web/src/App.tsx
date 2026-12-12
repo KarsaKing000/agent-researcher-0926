@@ -3,6 +3,13 @@ import type { AgentEvent } from "../../src/agent.js";
 
 type ToolInfo = { name: string; description: string };
 
+type Runtime = "python" | "typescript";
+
+const runtimes: Array<{ id: Runtime; label: string; detail: string }> = [
+  { id: "python", label: "Python Agent", detail: "ResearchAgent runtime, streamed over JSON Lines" },
+  { id: "typescript", label: "TypeScript demo", detail: "In-process demo planner" },
+];
+
 const eventLabel: Record<AgentEvent["type"], string> = {
   "run.started": "Preparation started",
   decision: "Agent decision",
@@ -41,6 +48,24 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [answer, setAnswer] = useState<string | null>(null);
   const [apiOnline, setApiOnline] = useState(false);
+  const [runtime, setRuntime] = useState<Runtime>("python");
+  const [pythonRuntime, setPythonRuntime] = useState<{
+    available: boolean;
+    executable: string;
+    version?: string;
+    error?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    void fetch("/api/agent/runtime")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("runtime probe failed");
+        const payload = (await response.json()) as { python: typeof pythonRuntime };
+        setPythonRuntime(payload.python ?? null);
+        if (payload.python && !payload.python.available) setRuntime("typescript");
+      })
+      .catch(() => setPythonRuntime(null));
+  }, []);
 
   useEffect(() => {
     void fetch("/api/tools")
@@ -61,7 +86,8 @@ export function App() {
     setRunning(true);
 
     try {
-      const response = await fetch("/api/research", {
+      const endpoint = runtime === "python" ? "/api/agent/run" : "/api/research";
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ task: task.trim() }),
@@ -124,6 +150,30 @@ export function App() {
 
         <section className="workspace-grid" aria-label="Research workspace">
           <form className="task-panel" onSubmit={startResearch}>
+            <div className="runtime-switch" role="group" aria-label="Agent runtime">
+              {runtimes.map((option) => {
+                const unavailable = option.id === "python" && pythonRuntime?.available === false;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={`runtime-option ${runtime === option.id ? "selected" : ""}`}
+                    aria-pressed={runtime === option.id}
+                    title={unavailable ? "Python runtime is not available on this host" : option.detail}
+                    onClick={() => setRuntime(option.id)}
+                    disabled={running || unavailable}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            {pythonRuntime?.available === false && (
+              <p className="runtime-hint">
+                Python runtime unavailable ({pythonRuntime.executable}). Start the project virtualenv
+                or set <code>AGENT_RESEARCHER_PYTHON</code> to use the Python Agent.
+              </p>
+            )}
             <label htmlFor="research-topic">Company, role, or interview topic</label>
             <textarea
               id="research-topic"
