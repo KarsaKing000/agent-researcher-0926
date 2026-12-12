@@ -6,21 +6,21 @@ export type AgentFactory = () => TypeScriptAgent;
 
 const researchTool: Tool = {
   name: "research_preview",
-  description: "Create a local starter brief for a research topic.",
+  description: "Create a deterministic starter outline for an interview research topic.",
   inputSchema: {
     type: "object",
-    properties: { topic: { type: "string", description: "Research topic" } },
+    properties: { topic: { type: "string", description: "Company, role, or interview topic" } },
     required: ["topic"],
     additionalProperties: false,
   },
   async run({ topic }) {
     const value = String(topic);
     return {
-      summary: `A starter brief for ${value}.`,
+      summary: `A starter preparation outline for ${value}.`,
       findings: [
-        "Define the research question before collecting sources.",
-        "Compare claims across independent sources.",
-        "Keep source links beside each finding.",
+        "Clarify the target company, role, and interview focus.",
+        "Check company and role claims against current independent sources.",
+        "Keep source links beside notes for later review.",
       ],
     };
   },

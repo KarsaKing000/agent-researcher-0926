@@ -1,9 +1,28 @@
-# Agent Researcher
+# Interview Research Copilot
 
-Agent Researcher is a provider-independent research agent with Python and
-TypeScript runtimes. The Python side contains planning, tools, security, RAG
-memory, tracing, and evaluation. The TypeScript side exposes a Fastify API and
-React UI with Server-Sent Events.
+A prototype for helping job seekers organize company- and role-focused
+interview preparation. A candidate can submit a research topic, follow the
+Agent run, and review a starter outline in the web workspace.
+
+The Python runtime contains reusable research components: bounded planning,
+URL-validated page fetching, a local SQLite knowledge store with hybrid
+retrieval, approval for durable writes, tracing, and evaluation. The
+TypeScript runtime provides a Fastify API and React workspace that streams run
+events over Server-Sent Events.
+
+## Product scenario and current scope
+
+The intended scenario is a candidate preparing for a specific role: organize
+research questions, collect notes, and keep the work visible and repeatable.
+The current TypeScript web demo uses a deterministic planner and one local
+preview tool. It returns a generic preparation outline for the submitted topic;
+it does not search the web, call a hosted model, or produce verified company-
+specific findings. The Python fetching and knowledge-base components are
+available as separate runtime modules and are not connected to that demo API.
+
+This keeps the product framing concrete while making the prototype boundary
+clear: the repository demonstrates an Agent workflow and its supporting
+runtime, not a live job-market research service.
 
 ## Quick start
 

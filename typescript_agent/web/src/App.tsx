@@ -4,12 +4,12 @@ import type { AgentEvent } from "../../src/agent.js";
 type ToolInfo = { name: string; description: string };
 
 const eventLabel: Record<AgentEvent["type"], string> = {
-  "run.started": "Research started",
+  "run.started": "Preparation started",
   decision: "Agent decision",
   "tool.started": "Tool started",
   "tool.completed": "Tool completed",
-  "run.completed": "Research complete",
-  "run.failed": "Research failed",
+  "run.completed": "Preparation complete",
+  "run.failed": "Preparation failed",
   "run.max_steps": "Step limit reached",
 };
 
@@ -102,9 +102,9 @@ export function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="Agent Researcher home">
-          <span className="brand-mark" aria-hidden="true">AR</span>
-          <span>Agent Researcher</span>
+        <a className="brand" href="/" aria-label="Interview Research Copilot home">
+          <span className="brand-mark" aria-hidden="true">IR</span>
+          <span>Interview Research Copilot</span>
         </a>
         <div className="service-state" aria-live="polite">
           <span className={`service-dot ${apiOnline ? "online" : "offline"}`} />
@@ -115,21 +115,21 @@ export function App() {
       <main>
         <section className="workspace-heading">
           <div>
-            <p className="eyebrow">RESEARCH WORKSPACE</p>
-            <h1>Agent Researcher</h1>
-            <p className="subheading">Run a topic through the research agent and follow each step.</p>
+            <p className="eyebrow">INTERVIEW PREPARATION</p>
+            <h1>Interview Research Copilot</h1>
+            <p className="subheading">Build a preparation outline and follow the Agent run.</p>
           </div>
           <div className="tool-count"><span>{tools.length}</span> tools available</div>
         </section>
 
         <section className="workspace-grid" aria-label="Research workspace">
           <form className="task-panel" onSubmit={startResearch}>
-            <label htmlFor="research-topic">Research topic</label>
+            <label htmlFor="research-topic">Company, role, or interview topic</label>
             <textarea
               id="research-topic"
               rows={5}
               maxLength={500}
-              placeholder="For example: how retrieval-augmented generation works"
+              placeholder="For example: prepare for a backend engineer interview at Example Co."
               value={task}
               onChange={(change) => setTask(change.target.value)}
               disabled={running}
@@ -137,7 +137,7 @@ export function App() {
             <div className="form-footer">
               <span>{task.length}/500</span>
               <button className="run-button" type="submit" disabled={!task.trim() || running || !apiOnline}>
-                {running ? "Researching..." : "Start research"}
+                {running ? "Preparing..." : "Build preparation outline"}
               </button>
             </div>
           </form>
@@ -150,7 +150,7 @@ export function App() {
               </span>
             </div>
             {events.length === 0 ? (
-              <p className="empty-state">Steps will appear here when a run starts.</p>
+              <p className="empty-state">Run events will appear here when preparation starts.</p>
             ) : (
               <ol className="event-list">
                 {events.map((item, index) => (
@@ -170,7 +170,7 @@ export function App() {
         {(answer || error) && (
           <section className={`result-section ${error ? "has-error" : ""}`} aria-labelledby="result-title">
             <div className="section-title-row">
-              <h2 id="result-title">{error ? "Run error" : "Research result"}</h2>
+              <h2 id="result-title">{error ? "Run error" : "Preparation outline"}</h2>
             </div>
             <pre>{error ?? answer}</pre>
           </section>

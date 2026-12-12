@@ -1,7 +1,14 @@
-# TypeScript Agent Researcher
+# Interview Research Copilot: TypeScript Demo
 
 This folder contains the Node.js API, a provider-independent Agent SDK, and a
-React interface for viewing Agent events over Server-Sent Events (SSE).
+React interface for a job-seeker interview-research workflow. The UI accepts a
+company, role, or topic and displays the run events over Server-Sent Events
+(SSE).
+
+The default planner and preview tool are deterministic local stubs. They
+return a generic preparation outline without searching the web, calling a
+hosted model, or reading the separate Python knowledge store. See the root
+README for the full prototype scope.
 
 ## Run locally
 
