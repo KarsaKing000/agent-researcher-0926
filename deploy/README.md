@@ -1,19 +1,51 @@
 # Cloud Deployment
 
 The deployable unit is the TypeScript Fastify API in `typescript_agent/`. It
-listens on `HOST` and `PORT`, exposes `/health`, `/api/tools`, and the streamed
-`/api/research` endpoint, and is packaged by `typescript_agent/Dockerfile`.
+listens on `HOST` and `PORT` and exposes:
+
+| Route | Purpose |
+| --- | --- |
+| `GET /health` | Readiness probe |
+| `GET /api/tools` | Tool catalogue of the in-process demo planner |
+| `GET /api/agent/runtime` | Whether a Python interpreter was found, and which one |
+| `POST /api/research` | TypeScript demo runtime, streamed over Server-Sent Events |
+| `POST /api/agent/run` | Python `ResearchAgent` runtime, streamed over Server-Sent Events |
+
+The image is packaged by `typescript_agent/Dockerfile`.
 
 ## Render
 
-`render.yaml` describes one web service. Connect the repository, select the
-blueprint, and let Render build the Docker image. The service must bind to the
-platform-provided `PORT`; the blueprint sets `HOST=0.0.0.0` and health checks
+`deploy/render.yaml` describes one web service. Connect the repository, select
+the blueprint, and let Render build the Docker image. The service must bind to
+the platform-provided `PORT`; the blueprint sets `HOST=0.0.0.0` and health checks
 `/health`.
 
 The React UI remains a static Vite artifact (`npm run build`). It can be served
 by a static host with `/api` configured to the API service URL. For a single
 machine, `docker compose up --build` runs the API locally on port 3000.
+
+## Python runtime inside a container
+
+The API image contains Node.js only, so `GET /api/agent/runtime` reports
+`available: false` there and the workspace falls back to the TypeScript demo.
+To run the Python Agent in a container, extend the image:
+
+```dockerfile
+FROM node:24-alpine
+RUN apk add --no-cache python3 py3-pip
+WORKDIR /app
+COPY requirements.txt ./
+RUN python3 -m pip install --no-cache-dir --break-system-packages -r requirements.txt
+COPY agent_researcher ./agent_researcher
+COPY typescript_agent/package*.json ./typescript_agent/
+RUN npm ci --omit=dev --prefix typescript_agent
+COPY --from=build /app/dist ./typescript_agent/dist
+ENV AGENT_RESEARCHER_PYTHON=python3
+CMD ["node", "typescript_agent/dist/src/main.js"]
+```
+
+`AGENT_RESEARCHER_PYTHON` takes precedence over the repository virtualenv when
+the API resolves the interpreter, so no code change is required.
 
 ## Data and agent boundaries
 
