@@ -117,15 +117,48 @@ event sequence, so the Web integration and the Python runtime are covered by
 the same contract. The evaluation command writes `evaluation/report.json` and
 `docs/EVALUATION_REPORT.md` using a deterministic local planner.
 
+## Connecting a hosted planner
+
+`build_agent()` uses the deterministic planner until a key is configured; then
+the same Agent loop is driven by an OpenAI-compatible chat model (DeepSeek by
+default). No code change is required:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AGENT_LLM_PROVIDER` | `deepseek` | `deepseek`, `openai` or `compatible` |
+| `AGENT_LLM_API_KEY` | — | provider key (`DEEPSEEK_API_KEY` also accepted) |
+| `AGENT_LLM_BASE_URL` | `https://api.deepseek.com` | any OpenAI-compatible base URL |
+| `AGENT_LLM_MODEL` | `deepseek-chat` | model id |
+| `AGENT_LLM_TIMEOUT` | `30` | request timeout in seconds |
+
+```powershell
+Copy-Item .env.example .env      # then fill AGENT_LLM_API_KEY
+.\.venv\Scripts\python.exe -m agent_researcher.cli --check-llm
+.\.venv\Scripts\python.exe -m agent_researcher.cli --task "prepare for a backend interview"
+```
+
+`--check-llm` reports provider, model and latency without printing the key.
+`--provider auto` (the default) means: hosted planner when a key exists,
+deterministic planner otherwise, so CI stays offline and reproducible. Force
+the demo with `--provider deterministic`.
+
+The contract does not change: the model returns one JSON decision
+(`{"type":"tool_call",...}` or `{"type":"final",...}`), the runtime validates it
+against the tool catalogue and reports it as the same `decision` event. A tool
+the catalogue does not contain, or arguments that fail the JSON Schema check,
+end the run with `run.failed` instead of executing anything. Provider errors are
+redacted before they reach the trace, the CLI or the SSE stream.
+
 ## Scope and honest boundaries
 
 The default planner is deterministic on purpose: the integration, the event
 contract, the tool policy and the trace can be exercised without provider
-credentials. It does not search the web, call a hosted model, or produce
-verified company-specific findings, and the knowledge-base/RAG modules stay
-available as separate runtime components. Replacing `build_agent()`'s planner
-with a hosted model is the only change needed to make the same pipeline answer
-from real sources.
+credentials. A hosted planner ships behind the configuration above, but the
+tools themselves are still deliberately local — the run does not search the
+web or read a production knowledge base, so the answer stays a structured
+preparation outline rather than verified company-specific research. The
+fetching and RAG modules stay available as separate runtime components; wiring
+them into this catalogue is the next step, not a rewrite.
 
 ## Deployment
 

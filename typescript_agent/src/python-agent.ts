@@ -144,7 +144,7 @@ export function runPythonAgent(options: PythonAgentOptions): Promise<PythonAgent
   const python = options.pythonExecutable ?? resolvePythonExecutable(root);
   const args = ["-m", "agent_researcher.cli", "--task", options.task];
   if (options.maxSteps !== undefined) args.push("--max-steps", String(options.maxSteps));
-  const timeoutMs = options.timeoutMs ?? 60_000;
+  const timeoutMs = options.timeoutMs ?? Number(process.env.AGENT_RUN_TIMEOUT_MS ?? 120_000);
 
   return new Promise<PythonAgentResult>((resolveResult) => {
     const child = spawn(python, args, {

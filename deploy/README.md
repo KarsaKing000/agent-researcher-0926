@@ -47,6 +47,14 @@ CMD ["node", "typescript_agent/dist/src/main.js"]
 `AGENT_RESEARCHER_PYTHON` takes precedence over the repository virtualenv when
 the API resolves the interpreter, so no code change is required.
 
+## Hosted planner
+
+The Agent runs deterministically until a model key is configured. Set
+`AGENT_LLM_API_KEY` as a platform secret (plus `AGENT_LLM_PROVIDER`,
+`AGENT_LLM_MODEL` when they differ from the DeepSeek defaults) and the same
+`POST /api/agent/run` stream is driven by the hosted model. Keep the key in the
+platform secret store, never in `deploy/render.yaml`.
+
 ## Data and agent boundaries
 
 The demo API keeps the planner and tool registry in process memory. The Python
