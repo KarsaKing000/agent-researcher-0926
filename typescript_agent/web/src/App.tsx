@@ -55,13 +55,23 @@ export function App() {
     version?: string;
     error?: string;
   } | null>(null);
+  const [planner, setPlanner] = useState<{
+    mode: "deterministic" | "llm";
+    provider: string;
+    model: string;
+    configured: boolean;
+  } | null>(null);
 
   useEffect(() => {
     void fetch("/api/agent/runtime")
       .then(async (response) => {
         if (!response.ok) throw new Error("runtime probe failed");
-        const payload = (await response.json()) as { python: typeof pythonRuntime };
+        const payload = (await response.json()) as {
+          python: typeof pythonRuntime;
+          planner: typeof planner;
+        };
         setPythonRuntime(payload.python ?? null);
+        setPlanner(payload.planner ?? null);
         if (payload.python && !payload.python.available) setRuntime("typescript");
       })
       .catch(() => setPythonRuntime(null));
@@ -172,6 +182,19 @@ export function App() {
               <p className="runtime-hint">
                 Python runtime unavailable ({pythonRuntime.executable}). Start the project virtualenv
                 or set <code>AGENT_RESEARCHER_PYTHON</code> to use the Python Agent.
+              </p>
+            )}
+            {pythonRuntime?.available && planner && (
+              <p className="runtime-hint planner-hint">
+                Planner:{" "}
+                <code>
+                  {planner.mode === "llm"
+                    ? `${planner.provider} · ${planner.model}`
+                    : "deterministic demo"}
+                </code>
+                {planner.mode === "llm"
+                  ? ""
+                  : " — set AGENT_LLM_API_KEY to drive the same loop with a hosted model"}
               </p>
             )}
             <label htmlFor="research-topic">Company, role, or interview topic</label>

@@ -11,8 +11,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_cli(*arguments: str) -> subprocess.CompletedProcess[str]:
+def run_cli(
+    *arguments: str,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     environment = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(ROOT)}
+    if extra_env:
+        environment.update(extra_env)
     return subprocess.run(
         [sys.executable, "-m", "agent_researcher.cli", *arguments],
         cwd=ROOT,
@@ -65,6 +70,33 @@ def test_cli_requires_a_task() -> None:
 
     assert result.returncode != 0
     assert "--task is required" in result.stderr
+
+
+def test_cli_reports_the_deterministic_planner_without_a_key() -> None:
+    result = run_cli(
+        "--planner-info",
+        extra_env={"AGENT_LLM_API_KEY": "", "DEEPSEEK_API_KEY": "", "OPENAI_API_KEY": ""},
+    )
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is True
+    assert payload["mode"] == "deterministic"
+    assert payload["configured"] is False
+    assert payload["provider"] == "deepseek"
+
+
+def test_cli_reports_the_hosted_planner_when_a_key_exists() -> None:
+    result = run_cli(
+        "--planner-info",
+        extra_env={"AGENT_LLM_API_KEY": "sk-test-only", "AGENT_LLM_MODEL": "deepseek-chat"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["mode"] == "llm"
+    assert payload["configured"] is True
+    assert payload["model"] == "deepseek-chat"
 
 
 def test_cli_rejects_invalid_max_steps() -> None:

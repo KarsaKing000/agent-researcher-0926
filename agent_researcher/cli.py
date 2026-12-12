@@ -258,6 +258,30 @@ def build_agent(
     return agent, context
 
 
+def planner_info() -> int:
+    """Report which planner build_agent() would pick, without calling a provider."""
+    settings = read_llm_settings()
+    try:
+        mode = resolve_provider(None, settings)
+    except SystemExit as error:
+        print(json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False))
+        return 2
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "mode": mode,
+                "provider": settings.provider,
+                "model": settings.model,
+                "baseUrl": settings.base_url,
+                "configured": settings.configured,
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
 def check_llm() -> int:
     """Probe the configured provider once and report the result without secrets."""
     settings = read_llm_settings()
@@ -385,6 +409,11 @@ def main(argv: list[str] | None = None) -> int:
         help="probe the configured provider once and exit",
     )
     parser.add_argument(
+        "--planner-info",
+        action="store_true",
+        help="report the resolved planner without calling a provider",
+    )
+    parser.add_argument(
         "--describe",
         action="store_true",
         help="print the tool catalogue instead of running the Agent",
@@ -393,10 +422,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.describe:
         return describe()
+    if args.planner_info:
+        return planner_info()
     if args.check_llm:
         return check_llm()
     if not args.task or not args.task.strip():
-        parser.error("--task is required unless --describe or --check-llm is used")
+        parser.error("--task is required unless --describe, --planner-info or --check-llm is used")
     if args.max_steps < 1:
         parser.error("--max-steps must be at least 1")
 

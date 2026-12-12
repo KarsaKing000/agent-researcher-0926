@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { AgentEvent } from "./agent.js";
 import {
   parseAgentEventLine,
+  probePlanner,
   resolveAgentRoot,
   resolvePythonExecutable,
   runPythonAgent,
@@ -37,6 +38,11 @@ test("resolvePythonExecutable honours the environment override", () => {
   } finally {
     delete process.env.AGENT_RESEARCHER_PYTHON;
   }
+});
+
+test("probePlanner returns null when the runtime is missing", async () => {
+  const planner = await probePlanner("dsh-missing-python-for-test", process.cwd(), 5_000);
+  assert.equal(planner, null);
 });
 
 test("runPythonAgent reports a clear failure when the runtime is missing", async () => {

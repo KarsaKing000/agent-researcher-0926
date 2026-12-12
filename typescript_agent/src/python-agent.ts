@@ -133,6 +133,61 @@ export function probePython(
   });
 }
 
+export type PlannerInfo = {
+  ok: boolean;
+  mode: "deterministic" | "llm";
+  provider: string;
+  model: string;
+  baseUrl: string;
+  configured: boolean;
+};
+
+/** Ask the Python runtime which planner `build_agent()` would select. */
+export function probePlanner(
+  executable: string = resolvePythonExecutable(),
+  rootDir: string = resolveAgentRoot(),
+  timeoutMs = 8_000,
+): Promise<PlannerInfo | null> {
+  return new Promise<PlannerInfo | null>((resolveProbe) => {
+    let settled = false;
+    const finish = (info: PlannerInfo | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolveProbe(info);
+    };
+
+    const child = spawn(executable, ["-m", "agent_researcher.cli", "--planner-info"], {
+      cwd: rootDir,
+      windowsHide: true,
+    });
+    let output = "";
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(null);
+    }, timeoutMs);
+
+    child.on("error", () => finish(null));
+    child.stdout?.on("data", (chunk: Buffer) => {
+      output += chunk.toString("utf8");
+    });
+    child.on("close", (exitCode: number | null) => {
+      if (exitCode !== 0) return finish(null);
+      const line = output
+        .split("\n")
+        .map((entry) => entry.trim())
+        .find((entry) => entry.startsWith("{"));
+      if (!line) return finish(null);
+      try {
+        const parsed = JSON.parse(line) as PlannerInfo;
+        finish(parsed && typeof parsed.mode === "string" ? parsed : null);
+      } catch {
+        finish(null);
+      }
+    });
+  });
+}
+
 /**
  * Run the Python Agent once and forward every protocol event to `onEvent`.
  *

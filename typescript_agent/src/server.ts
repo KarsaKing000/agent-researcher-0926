@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { PassThrough } from "node:stream";
 import { TypeScriptAgent, type Planner, type Tool } from "./agent.js";
-import { probePython, runPythonAgent } from "./python-agent.js";
+import { probePlanner, probePython, runPythonAgent } from "./python-agent.js";
 
 export type AgentFactory = () => TypeScriptAgent;
 
@@ -95,7 +95,13 @@ export function buildServer(agentFactory: AgentFactory = createDemoAgent): Fasti
 
   // The workspace asks once whether the Python runtime is usable before
   // offering it, so a container without python3 degrades to the TypeScript demo.
-  app.get("/api/agent/runtime", async () => ({ python: await probePython() }));
+  // The planner probe reports which planner the runtime resolved (deterministic
+  // demo or a hosted model) without calling the provider.
+  app.get("/api/agent/runtime", async () => {
+    const python = await probePython();
+    const planner = python.available ? await probePlanner() : null;
+    return { python, planner };
+  });
 
   app.post<{ Body: { task: string } }>(
     "/api/research",

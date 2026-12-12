@@ -44,6 +44,7 @@ h1 { margin: 0; font-size: 30px; line-height: 1.15; }
 .runtime-option:disabled { cursor: not-allowed; opacity: 0.6; }
 .runtime-hint { margin: -6px 0 14px; color: #8c5a33; font-size: 12px; line-height: 1.5; }
 .runtime-hint code { font-size: 11px; }
+.planner-hint { color: #526364; }
 .task-panel label { display: block; margin: 0 0 9px; font-size: 14px; font-weight: 700; }
 .task-panel textarea { display: block; width: 100%; min-height: 136px; resize: vertical; border: 1px solid #cbd7d7; border-radius: 6px; padding: 12px; color: inherit; background: white; line-height: 1.5; outline: none; }
 .task-panel textarea:focus { border-color: #16736d; box-shadow: 0 0 0 3px #d6eeeb; }

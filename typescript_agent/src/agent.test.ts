@@ -44,9 +44,11 @@ test("Fastify exposes the Python runtime probe", async () => {
     assert.equal(response.statusCode, 200);
     const payload = response.json() as {
       python: { available: boolean; executable: string };
+      planner: { mode: string } | null;
     };
     assert.equal(typeof payload.python.available, "boolean");
     assert.equal(typeof payload.python.executable, "string");
+    assert.ok("planner" in payload);
   } finally {
     await app.close();
   }

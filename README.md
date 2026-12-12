@@ -97,8 +97,11 @@ npm run dev:web   # Vite dev server, proxies /api to the API
 
 The API resolves the interpreter in this order: `AGENT_RESEARCHER_PYTHON`,
 then `.venv`/`venv` in the repository, then `python`/`python3` on `PATH`.
-`GET /api/agent/runtime` reports what it found, and the workspace disables the
-Python runtime when the probe fails.
+`GET /api/agent/runtime` reports the interpreter **and** the planner it
+resolved (`mode`, `provider`, `model`, `configured`) without calling the
+provider, so the workspace can label the run as a deterministic demo or as a
+hosted model before the first request. The Python runtime is disabled when the
+probe fails.
 
 ## Verification
 
@@ -137,10 +140,12 @@ Copy-Item .env.example .env      # then fill AGENT_LLM_API_KEY
 .\.venv\Scripts\python.exe -m agent_researcher.cli --task "prepare for a backend interview"
 ```
 
-`--check-llm` reports provider, model and latency without printing the key.
-`--provider auto` (the default) means: hosted planner when a key exists,
-deterministic planner otherwise, so CI stays offline and reproducible. Force
-the demo with `--provider deterministic`.
+`--check-llm` reports provider, model and latency without printing the key,
+while `--planner-info` reports the resolved planner without any network call
+(this is what the Web runtime probe uses). `--provider auto` (the default)
+means: hosted planner when a key exists, deterministic planner otherwise, so CI
+stays offline and reproducible. Force the demo with
+`--provider deterministic`.
 
 The contract does not change: the model returns one JSON decision
 (`{"type":"tool_call",...}` or `{"type":"final",...}`), the runtime validates it

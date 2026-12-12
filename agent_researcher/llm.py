@@ -90,7 +90,13 @@ def read_llm_settings(environ: dict[str, str] | None = None) -> LLMSettings:
     """Resolve provider settings from the environment (``.env`` already loaded)."""
     import os
 
-    env = environ if environ is not None else os.environ
+    if environ is None:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+        env = os.environ
+    else:
+        env = environ
     provider = (env.get("AGENT_LLM_PROVIDER") or "deepseek").strip().lower()
     default_base, default_model = DEFAULT_MODELS.get(provider, ("", ""))
     api_key = (
