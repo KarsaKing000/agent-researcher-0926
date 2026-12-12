@@ -26,11 +26,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from typing import Any
 
 from agent_researcher.agent import ResearchAgent
+from agent_researcher.llm import (
+    ChatCompletionClient,
+    LLMError,
+    LLMPlanner,
+    LLMSettings,
+    read_llm_settings,
+)
 from agent_researcher.observability import TraceRecorder
 from agent_researcher.registry import ToolRegistry
 from agent_researcher.schemas import AgentAction
@@ -193,13 +201,56 @@ def demo_tools() -> list[Tool]:
     ]
 
 
-def build_agent(recorder: TraceRecorder | None = None) -> tuple[ResearchAgent, dict[str, int]]:
-    """Assemble the streaming Agent and the shared iteration context."""
+def resolve_provider(requested: str | None, settings: LLMSettings) -> str:
+    """Pick the planner: ``deterministic`` or ``llm``.
+
+    ``auto`` (the default) uses the hosted planner when a key is configured and
+    falls back to the deterministic planner so CI and offline demos keep working.
+    """
+    choice = (requested or os.getenv("AGENT_LLM_PROVIDER") or "auto").strip().lower()
+    if choice in {"deterministic", "demo"}:
+        return "deterministic"
+    if choice == "auto":
+        return "llm" if settings.configured else "deterministic"
+    if choice not in {"deepseek", "openai", "compatible"}:
+        raise SystemExit(f"Unknown AGENT_LLM_PROVIDER: {choice!r}")
+    return "llm"
+
+
+def build_agent(
+    provider: str | None = None,
+    recorder: TraceRecorder | None = None,
+) -> tuple[ResearchAgent, dict[str, int]]:
+    """Assemble the streaming Agent and the shared iteration context.
+
+    With a configured key the Agent is driven by a hosted model; otherwise the
+    deterministic planner keeps the demo, the tests and the evaluation
+    reproducible without network access.
+    """
     context: dict[str, int] = {"iteration": 0}
+    tools = demo_tools()
     registry = ToolRegistry()
-    registry.register_many([StreamingTool(tool, context) for tool in demo_tools()])
+    registry.register_many([StreamingTool(tool, context) for tool in tools])
+
+    settings = read_llm_settings()
+    mode = resolve_provider(provider, settings)
+    if mode == "llm":
+        if not settings.configured:
+            raise SystemExit(
+                "AGENT_LLM_PROVIDER asks for a hosted planner but no API key is set. "
+                "Put AGENT_LLM_API_KEY (or DEEPSEEK_API_KEY) in the environment or .env, "
+                "or run with --provider deterministic."
+            )
+        planner: Any = LLMPlanner(ChatCompletionClient(settings), tools)
+        print(
+            f"[cli] provider={settings.provider} model={settings.model}",
+            file=sys.stderr,
+        )
+    else:
+        planner = OutlinePlanner()
+
     agent = ResearchAgent(
-        StreamingPlanner(OutlinePlanner(), context),
+        StreamingPlanner(planner, context),
         registry,
         max_steps=6,
         tracer=recorder or TraceRecorder(),
@@ -207,9 +258,62 @@ def build_agent(recorder: TraceRecorder | None = None) -> tuple[ResearchAgent, d
     return agent, context
 
 
-def run_stream(task: str, max_steps: int) -> int:
+def check_llm() -> int:
+    """Probe the configured provider once and report the result without secrets."""
+    settings = read_llm_settings()
+    if not settings.configured:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "provider": settings.provider,
+                    "model": settings.model,
+                    "error": "no API key configured (AGENT_LLM_API_KEY / DEEPSEEK_API_KEY)",
+                }
+            )
+        )
+        return 2
+    client = ChatCompletionClient(settings)
+    started = time.perf_counter()
+    try:
+        reply = client.complete(
+            [
+                {"role": "system", "content": "Reply with the single word OK."},
+                {"role": "user", "content": "health check"},
+            ],
+            temperature=0.0,
+        )
+    except LLMError as error:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "provider": settings.provider,
+                    "model": settings.model,
+                    "baseUrl": settings.base_url,
+                    "error": str(error),
+                }
+            )
+        )
+        return 1
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "provider": settings.provider,
+                "model": settings.model,
+                "baseUrl": settings.base_url,
+                "latencyMs": round((time.perf_counter() - started) * 1000, 1),
+                "reply": reply.strip()[:40],
+            }
+        )
+    )
+    return 0
+
+
+def run_stream(task: str, max_steps: int, provider: str | None = None) -> int:
     """Drive the Agent step by step so every event is emitted while it happens."""
-    agent, _ = build_agent()
+    agent, _ = build_agent(provider)
     state = AgentState(task=task, max_iterations=max_steps)
     emit({"type": "run.started", "task": task})
 
@@ -271,6 +375,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--task", help="research topic for this run")
     parser.add_argument("--max-steps", type=int, default=6, help="iteration limit (default: 6)")
     parser.add_argument(
+        "--provider",
+        choices=["auto", "deterministic", "deepseek", "openai", "compatible"],
+        help="planner choice (default: AGENT_LLM_PROVIDER or auto)",
+    )
+    parser.add_argument(
+        "--check-llm",
+        action="store_true",
+        help="probe the configured provider once and exit",
+    )
+    parser.add_argument(
         "--describe",
         action="store_true",
         help="print the tool catalogue instead of running the Agent",
@@ -279,12 +393,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.describe:
         return describe()
+    if args.check_llm:
+        return check_llm()
     if not args.task or not args.task.strip():
-        parser.error("--task is required unless --describe is used")
+        parser.error("--task is required unless --describe or --check-llm is used")
     if args.max_steps < 1:
         parser.error("--max-steps must be at least 1")
 
-    return run_stream(args.task.strip(), args.max_steps)
+    return run_stream(args.task.strip(), args.max_steps, args.provider)
 
 
 if __name__ == "__main__":
