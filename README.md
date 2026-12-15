@@ -11,20 +11,25 @@ Two runtimes ship in one repository and are wired together:
 - **Python `ResearchAgent`** — bounded decision loop, tool governance,
   approval gate for sensitive tools, trace recorder, evaluation harness.
 - **Fastify API + React workspace** — the API starts the Python runtime as a
-  child process and relays every event to the browser over Server-Sent Events.
+  child process, relays every event to the browser over Server-Sent Events, and
+  forwards the browser's approve/reject decision back to the paused process.
 
-The Web workspace defaults to the Python runtime; the in-process TypeScript
-demo planner stays available as a dependency-free fallback.
+The default run exercises all of it: a deterministic planner asks for an
+outline, stores a note through a tool that **requires human approval**, searches
+the SQLite-backed knowledge base (overlapping chunks, BM25 + hashing-vector
+hybrid retrieval), builds a readiness checklist and answers with sources.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  UI["React workspace<br/>event timeline + outline"] -->|"POST /api/agent/run"| API["Fastify API"]
-  API -->|"spawn: python -m agent_researcher.cli"| AGENT["Python ResearchAgent"]
+  UI["React workspace<br/>event timeline + approval card"] -->|"POST /api/agent/run"| API["Fastify API"]
+  UI -->|"POST /api/agent/approve"| API
+  API -->|"spawn: python -m agent_researcher.cli --interactive"| AGENT["Python ResearchAgent"]
   AGENT -->|"JSON Lines: one event per step"| API
   API -->|"text/event-stream"| UI
   API -->|"GET /api/agent/runtime"| UI
+  API -->|"stdin: approve / reject"| AGENT
 ```
 
 Inside the Agent the loop is bounded and every tool call passes the security
@@ -47,34 +52,51 @@ flowchart TD
 
 ## Run event contract
 
-Both runtimes emit the same union, so the workspace has one renderer:
+Both runtimes share the planning/tool events; the approval events are emitted
+by the Python runtime and rendered by the same workspace:
 
 | Event | Payload | Meaning |
 | --- | --- | --- |
-| `run.started` | `task` | Run accepted, loop begins |
+| `run.started` | `runId`, `task` | Run accepted, loop begins |
 | `decision` | `iteration`, `action` (`tool_call` / `final`) | The planner's next move |
 | `tool.started` | `iteration`, `name` | A tool passed the policy and started |
 | `tool.completed` | `iteration`, `name`, `durationMs`, `result` | Tool output, already redacted |
+| `approval.required` | `runId`, `iteration`, `tool`, `arguments` | A sensitive tool is paused; the browser must decide |
+| `approval.resolved` | `runId`, `tool`, `approved` | The browser's decision reached the runtime |
 | `run.completed` | `iterations`, `answer` | Terminal: final answer |
+| `run.rejected` | `iterations`, `reason` | Terminal: the human rejected the pending tool call |
 | `run.failed` | `iterations`, `error` | Terminal: policy, tool or runtime error |
 | `run.max_steps` | `iterations`, `answer` | Terminal: bounded loop hit its limit |
+
+The Web flow for approval: the child process pauses on stdin and emits
+`approval.required`; the Fastify route `POST /api/agent/approve` writes
+`approve` or `reject` back to that same process; the SSE stream continues with
+`approval.resolved` and the rest of the run. Rejecting stops before the tool
+executes and ends with `run.rejected`.
 
 ## What a run looks like
 
 The Python runtime prints one JSON object per line; the API forwards each line
 as an SSE `data:` frame. A real run is reproduced below with the long tool
-payloads trimmed:
+payloads trimmed (the approval line is answered with `approve` on stdin):
 
 ```text
-$ python -m agent_researcher.cli --task "prepare for a platform engineer interview"
-{"type":"run.started","task":"prepare for a platform engineer interview"}
+$ python -m agent_researcher.cli --task "prepare for a platform engineer interview" --interactive
+{"type":"run.started","runId":"…","task":"prepare for a platform engineer interview"}
 {"type":"decision","iteration":1,"action":{"type":"tool_call","name":"research_preview","arguments":{"topic":"prepare for a platform engineer interview"}}}
 {"type":"tool.started","iteration":1,"name":"research_preview"}
-{"type":"tool.completed","iteration":1,"name":"research_preview","durationMs":0.003,"result":{"summary":"A starter preparation outline for ...","findings":["..."]}}
-{"type":"decision","iteration":2,"action":{"type":"tool_call","name":"readiness_check","arguments":{...}}}
-{"type":"tool.completed","iteration":2,"name":"readiness_check","durationMs":0.003,"result":{"evidence_items":3,"ready":true,...}}
-{"type":"decision","iteration":3,"action":{"type":"final","content":"A starter preparation outline ..."}}
-{"type":"run.completed","iterations":3,"answer":"A starter preparation outline ...\n\n- [ ] Confirm the role scope ..."}
+{"type":"tool.completed","iteration":1,"name":"research_preview","durationMs":0.005,"result":{"summary":"…","findings":["…"]}}
+{"type":"decision","iteration":2,"action":{"type":"tool_call","name":"knowledge_store","arguments":{"text":"…","source":"agent-researcher"}}}
+{"type":"approval.required","runId":"…","iteration":2,"tool":"knowledge_store","arguments":{"text":"…"}}
+approve
+{"type":"approval.resolved","runId":"…","tool":"knowledge_store","approved":true}
+{"type":"tool.started","iteration":2,"name":"knowledge_store"}
+{"type":"tool.completed","iteration":2,"name":"knowledge_store","durationMs":4.5,"result":{"stored":true,"document_id":"…"}}
+{"type":"decision","iteration":3,"action":{"type":"tool_call","name":"knowledge_search","arguments":{"query":"prepare for a platform engineer interview","top_k":3}}}
+{"type":"tool.completed","iteration":3,"name":"knowledge_search","durationMs":1.0,"result":{"results":[{"source":"guide/backend","lexical_score":2.19,"vector_score":0.19,…}]}}
+{"type":"decision","iteration":4,"action":{"type":"tool_call","name":"readiness_check","arguments":{…}}}
+{"type":"decision","iteration":5,"action":{"type":"final","content":"…Retrieved knowledge:\n- agent-researcher: …"}}
+{"type":"run.completed","iterations":5,"answer":"…"}
 ```
 
 ## Quick start
@@ -84,8 +106,11 @@ Python side (a virtualenv with `requirements.txt` is enough):
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m agent_researcher.cli --task "prepare for a backend interview"
+.\.venv\Scripts\python.exe -m agent_researcher.cli --task "prepare for a backend interview" --interactive
 ```
+
+The CLI asks for approval on stdin when it reaches `knowledge_store`; type
+`approve` or `reject`. Run it in a terminal and the prompt is automatic.
 
 Web side, from `typescript_agent/`:
 
@@ -94,6 +119,13 @@ npm install
 npm run dev:api   # Fastify on http://127.0.0.1:3000
 npm run dev:web   # Vite dev server, proxies /api to the API
 ```
+
+The Web run registers four tools: `research_preview`, `readiness_check`,
+`knowledge_search` (SQLite knowledge base, overlapping chunks, BM25 + hashing
+vector hybrid) and `knowledge_store` (durable write behind the approval gate).
+`AGENT_KNOWLEDGE_DB` overrides the database file (default
+`.agent-knowledge/demo.sqlite3`, created and seeded on first use). `GET /api/tools`
+returns the tools the Python Agent actually registers.
 
 The API resolves the interpreter in this order: `AGENT_RESEARCHER_PYTHON`,
 then `.venv`/`venv` in the repository, then `python`/`python3` on `PATH`.
@@ -108,17 +140,18 @@ probe fails.
 ```powershell
 Set-Location typescript_agent
 npm run typecheck
-npm test          # 9 tests: Agent SDK, SSE routes, JSONL bridge, planner probe
+npm test          # 10 tests: Agent SDK, SSE routes, approval route, JSONL bridge, probes
 npm run build
 Set-Location ..
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest -q   # 82 passed, 1 skipped (live provider check)
 .\.venv\Scripts\python.exe scripts\run_evaluation.py
 ```
 
 `tests/test_cli.py` starts the CLI as a child process and asserts the full
-event sequence, so the Web integration and the Python runtime are covered by
-the same contract. The evaluation command writes `evaluation/report.json` and
-`docs/EVALUATION_REPORT.md` using a deterministic local planner.
+event sequence, including the approval pause, the approval grant and the
+approval rejection, so the Web integration and the Python runtime are covered
+by the same contract. The evaluation command writes `evaluation/report.json`
+and `docs/EVALUATION_REPORT.md` using a deterministic local planner.
 
 ## Connecting a hosted planner
 
@@ -157,13 +190,13 @@ redacted before they reach the trace, the CLI or the SSE stream.
 ## Scope and honest boundaries
 
 The default planner is deterministic on purpose: the integration, the event
-contract, the tool policy and the trace can be exercised without provider
-credentials. A hosted planner ships behind the configuration above, but the
-tools themselves are still deliberately local — the run does not search the
-web or read a production knowledge base, so the answer stays a structured
+contract, the tool policy, RAG retrieval and the approval gate can be exercised
+without provider credentials. A hosted planner ships behind the configuration
+above. The default demo reads a local SQLite knowledge base seeded with a few
+guide notes and does not fetch the live web, so the answer stays a structured
 preparation outline rather than verified company-specific research. The
-fetching and RAG modules stay available as separate runtime components; wiring
-them into this catalogue is the next step, not a rewrite.
+page-fetching module stays available as a separate runtime component for that
+next step.
 
 ## Deployment
 

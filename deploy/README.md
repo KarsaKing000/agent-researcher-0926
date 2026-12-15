@@ -6,10 +6,11 @@ listens on `HOST` and `PORT` and exposes:
 | Route | Purpose |
 | --- | --- |
 | `GET /health` | Readiness probe |
-| `GET /api/tools` | Tool catalogue of the in-process demo planner |
-| `GET /api/agent/runtime` | Whether a Python interpreter was found, and which one |
+| `GET /api/tools` | Tool catalogue (Python runtime when available, otherwise the in-process demo) |
+| `GET /api/agent/runtime` | Whether a Python interpreter was found, and which planner it resolved |
 | `POST /api/research` | TypeScript demo runtime, streamed over Server-Sent Events |
 | `POST /api/agent/run` | Python `ResearchAgent` runtime, streamed over Server-Sent Events |
+| `POST /api/agent/approve` | Approve or reject the pending tool call of a paused run |
 
 The image is packaged by `typescript_agent/Dockerfile`.
 
