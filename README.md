@@ -58,6 +58,8 @@ by the Python runtime and rendered by the same workspace:
 | Event | Payload | Meaning |
 | --- | --- | --- |
 | `run.started` | `runId`, `task` | Run accepted, loop begins |
+| `token` | `iteration`, `delta` | A streamed model delta (hosted planner, `stream: true`) |
+| `token.reset` | `iteration` | Discard the previous partial reply before a retry |
 | `decision` | `iteration`, `action` (`tool_call` / `final`) | The planner's next move |
 | `tool.started` | `iteration`, `name` | A tool passed the policy and started |
 | `tool.completed` | `iteration`, `name`, `durationMs`, `result` | Tool output, already redacted |
@@ -65,8 +67,28 @@ by the Python runtime and rendered by the same workspace:
 | `approval.resolved` | `runId`, `tool`, `approved` | The browser's decision reached the runtime |
 | `run.completed` | `iterations`, `answer` | Terminal: final answer |
 | `run.rejected` | `iterations`, `reason` | Terminal: the human rejected the pending tool call |
+| `run.cancelled` | `iterations`, `reason` | Terminal: the client cancelled or disconnected too long |
 | `run.failed` | `iterations`, `error` | Terminal: policy, tool or runtime error |
 | `run.max_steps` | `iterations`, `answer` | Terminal: bounded loop hit its limit |
+
+`token` events appear only when a hosted model is used: the provider is called
+with `stream: true`, the CLI relays deltas while they arrive, and the
+deterministic planner emits no tokens. The other events are step-level.
+
+### Reconnect, replay and cancel
+
+Every SSE frame carries an `id:`; the API keeps an in-memory buffer per run
+(`seq`, event) and the workspace remembers the last id it processed. If the
+connection drops, the page reconnects with
+`GET /api/agent/run/:runId/events?after=<lastSeq>` (or `Last-Event-ID`), the API
+replays only the missed events and then follows the live run. A finished run
+can be replayed the same way for a while (`AGENT_RUN_RETENTION_MS`, default 10
+minutes).
+
+A run survives a client disconnect for `AGENT_RUN_IDLE_MS` (default 2 minutes,
+then it is cancelled); `POST /api/agent/cancel` stops the Python child process
+explicitly and emits `run.cancelled`. The workspace exposes a **Cancel run**
+button while a run is active.
 
 The Web flow for approval: the child process pauses on stdin and emits
 `approval.required`; the Fastify route `POST /api/agent/approve` writes
@@ -140,10 +162,10 @@ probe fails.
 ```powershell
 Set-Location typescript_agent
 npm run typecheck
-npm test          # 10 tests: Agent SDK, SSE routes, approval route, JSONL bridge, probes
+npm test          # 11 tests: Agent SDK, SSE routes, replay/cancel, approval, JSONL bridge, probes
 npm run build
 Set-Location ..
-.\.venv\Scripts\python.exe -m pytest -q   # 82 passed, 1 skipped (live provider check)
+.\.venv\Scripts\python.exe -m pytest -q   # 84 passed, 1 skipped (live provider check)
 .\.venv\Scripts\python.exe scripts\run_evaluation.py
 ```
 
@@ -182,10 +204,13 @@ stays offline and reproducible. Force the demo with
 
 The contract does not change: the model returns one JSON decision
 (`{"type":"tool_call",...}` or `{"type":"final",...}`), the runtime validates it
-against the tool catalogue and reports it as the same `decision` event. A tool
-the catalogue does not contain, or arguments that fail the JSON Schema check,
-end the run with `run.failed` instead of executing anything. Provider errors are
-redacted before they reach the trace, the CLI or the SSE stream.
+against the tool catalogue and reports it as the same `decision` event. Provider
+calls use `stream: true`; deltas are emitted as `token` events while the reply
+arrives (and `token.reset` before a parse-retry), then the parsed action is
+reported as `decision`. A tool the catalogue does not contain, or arguments
+that fail the JSON Schema check, end the run with `run.failed` instead of
+executing anything. Provider errors are redacted before they reach the trace,
+the CLI or the SSE stream.
 
 ## Scope and honest boundaries
 

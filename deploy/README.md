@@ -9,7 +9,9 @@ listens on `HOST` and `PORT` and exposes:
 | `GET /api/tools` | Tool catalogue (Python runtime when available, otherwise the in-process demo) |
 | `GET /api/agent/runtime` | Whether a Python interpreter was found, and which planner it resolved |
 | `POST /api/research` | TypeScript demo runtime, streamed over Server-Sent Events |
-| `POST /api/agent/run` | Python `ResearchAgent` runtime, streamed over Server-Sent Events |
+| `POST /api/agent/run` | Python `ResearchAgent` runtime, numbered SSE events with a replay buffer |
+| `GET /api/agent/run/:runId/events?after=<seq>` | Reconnect: replay missed events (or `Last-Event-ID`) then follow the run |
+| `POST /api/agent/cancel` | Stop a running Python child and emit `run.cancelled` |
 | `POST /api/agent/approve` | Approve or reject the pending tool call of a paused run |
 
 The image is packaged by `typescript_agent/Dockerfile`.
