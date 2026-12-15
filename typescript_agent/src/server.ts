@@ -1,7 +1,11 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { randomUUID } from "node:crypto";
+import { existsSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { PassThrough } from "node:stream";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { TypeScriptAgent, type AgentEvent, type Planner, type Tool } from "./agent.js";
 import {
   listPythonTools,
@@ -9,6 +13,18 @@ import {
   probePython,
   runPythonAgent,
 } from "./python-agent.js";
+
+const STATIC_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
 
 export type AgentFactory = () => TypeScriptAgent;
 
@@ -157,6 +173,10 @@ const runIdSchema = {
 export function buildServer(agentFactory: AgentFactory = createDemoAgent): FastifyInstance {
   const app = Fastify({ logger: true });
   const runs = new Map<string, RunRecord>();
+  // The image serves the built workspace; in development Vite does and proxies /api.
+  const webRoot = process.env.AGENT_WEB_ROOT
+    ? resolve(process.env.AGENT_WEB_ROOT)
+    : resolve(dirname(fileURLToPath(import.meta.url)), "../web");
   const idleMs = Number(process.env.AGENT_RUN_IDLE_MS ?? 120_000);
   const retentionMs = Number(process.env.AGENT_RUN_RETENTION_MS ?? 600_000);
 
@@ -412,6 +432,27 @@ export function buildServer(agentFactory: AgentFactory = createDemoAgent): Fasti
       return { ok: true };
     },
   );
+
+  app.setNotFoundHandler(async (request, reply) => {
+    if (request.method === "GET") {
+      const path = request.url.split("?")[0] ?? "/";
+      const indexFile = join(webRoot, "index.html");
+      if (!path.startsWith("/api/") && path !== "/health" && existsSync(indexFile)) {
+        const candidate = resolve(webRoot, `.${path}`);
+        const inside = candidate === webRoot || candidate.startsWith(webRoot + sep);
+        if (inside && existsSync(candidate) && statSync(candidate).isFile()) {
+          return reply
+            .header("Content-Type", STATIC_TYPES[extname(candidate).toLowerCase()] ?? "application/octet-stream")
+            .send(await readFile(candidate));
+        }
+        // Client-side routes fall back to the single-page app shell.
+        if (extname(path) === "") {
+          return reply.type("text/html; charset=utf-8").send(await readFile(indexFile));
+        }
+      }
+    }
+    return reply.code(404).send({ error: "not found" });
+  });
 
   return app;
 }

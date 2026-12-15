@@ -28,6 +28,9 @@ npm run dev:web
 Open the Vite URL printed by the second command. The UI proxies `/api` to the
 Fastify server on port 3000.
 
+After `npm run build`, `npm start` serves both the API and the built workspace
+(from `dist/web`) on `http://127.0.0.1:3000`.
+
 ## Verify and build
 
 ```powershell

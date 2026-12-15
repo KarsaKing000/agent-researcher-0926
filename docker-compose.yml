@@ -1,8 +1,8 @@
 services:
   agent-api:
     build:
-      context: ./typescript_agent
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: typescript_agent/Dockerfile
     environment:
       HOST: 0.0.0.0
       PORT: 3000

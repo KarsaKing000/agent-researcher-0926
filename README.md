@@ -22,6 +22,16 @@ checklist and answers with local source identifiers. The search-before-write
 order matters: the chunks shown in the answer already existed (seeded guides or
 notes approved in earlier runs), so the run does not retrieve its own write.
 
+## What is custom here
+
+The project is about the runtime, not the prompt. It implements a small Agent
+loop with explicit state and step limits, a tool registry with policy and
+argument validation, an approval gate that pauses the live process across three
+layers (React, Fastify, Python), a local retrieval pipeline, and a numbered
+event protocol with replay and cancellation. The default planner is a
+deterministic five-step workflow rather than an autonomous researcher; the
+boundaries below say what that does and does not mean.
+
 ## Architecture
 
 ```mermaid
@@ -146,6 +156,7 @@ Web side, from `typescript_agent/`:
 npm install
 npm run dev:api   # Fastify on http://127.0.0.1:3000
 npm run dev:web   # Vite dev server, proxies /api to the API
+npm run build     # then `npm start` serves the built workspace on port 3000
 ```
 
 The Web run registers four tools: `research_preview`, `readiness_check`,
@@ -168,7 +179,7 @@ probe fails.
 ```powershell
 Set-Location typescript_agent
 npm run typecheck
-npm test          # 11 tests: Agent SDK, SSE routes, replay/cancel, approval, JSONL bridge, probes
+npm test          # 12 tests: Agent SDK, SSE routes, replay/cancel, approval, JSONL bridge, probes, static workspace
 npm run build
 Set-Location ..
 .\.venv\Scripts\python.exe -m pytest -q   # 84 passed, 1 skipped (live provider check)
@@ -229,6 +240,13 @@ above, but it is not configured by default.
   pages; the page-fetching module stays available as a separate runtime
   component. Answers are a structured preparation outline, not verified
   company-specific research.
+- **Deterministic workflow by default.** The built-in planner calls a fixed
+  sequence of five tools; it is not an autonomous researcher. The hosted
+  planner picks between the same tools and validates its choice, but the
+  project does not claim open-ended research capability.
+- **No durable execution.** Reconnect replay (Fastify) and a paused approval
+  (Python) live in memory; a server or container restart ends running runs
+  and does not resume them from a checkpoint.
 - **Small local knowledge base.** Retrieval reads a local SQLite store seeded
   with a few guide notes, plus notes a human approved in earlier runs.
 - **Sources are local identifiers.** `guide/backend` and similar values are
@@ -240,13 +258,23 @@ above, but it is not configured by default.
 
 ## Deployment
 
-The container image in `typescript_agent/Dockerfile` packages the Fastify API;
-`deploy/render.yaml` and `deploy/README.md` cover the Render blueprint. The
-React workspace is a static Vite build (`npm run build`). The container does
-not include a Python interpreter, so `GET /api/agent/runtime` reports the
-Python runtime as unavailable there and the workspace falls back to the
-TypeScript demo; adding `python3` plus `agent_researcher/` to the image enables
-the Python path without any code change.
+The image built from `typescript_agent/Dockerfile` ships the Fastify API, the
+React workspace and the Python Agent runtime (Python 3 with a virtualenv built
+from `requirements.txt`). The API serves the built workspace at `/`, and
+`GET /api/agent/runtime` reports the Python runtime as available, so the
+deployed demo runs the same Python Agent, approval gate and SQLite knowledge
+base as local development.
+
+```powershell
+docker build -f typescript_agent/Dockerfile -t agent-researcher-api .
+docker run --rm -p 3000:3000 agent-researcher-api
+```
+
+The knowledge database defaults to `/app/.agent-knowledge/demo.sqlite3` inside
+the container. Set `AGENT_KNOWLEDGE_DB` to a mounted path to keep approved
+notes across container replacements, and set `AGENT_LLM_API_KEY` as a secret to
+use the hosted planner. `deploy/render.yaml` and `deploy/README.md` cover the
+Render blueprint; `docker compose up --build` runs the same image locally.
 
 ## Project documents
 
