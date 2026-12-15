@@ -15,7 +15,10 @@ const eventLabel: Record<AgentEvent["type"], string> = {
   decision: "Agent decision",
   "tool.started": "Tool started",
   "tool.completed": "Tool completed",
+  "approval.required": "Approval required",
+  "approval.resolved": "Approval resolved",
   "run.completed": "Preparation complete",
+  "run.rejected": "Run rejected",
   "run.failed": "Preparation failed",
   "run.max_steps": "Step limit reached",
 };
@@ -32,13 +35,26 @@ function eventDetail(event: AgentEvent): string {
       return event.name;
     case "tool.completed":
       return `${event.name} in ${Math.round(event.durationMs)} ms`;
+    case "approval.required":
+      return `${event.tool} (iteration ${event.iteration})`;
+    case "approval.resolved":
+      return `${event.tool}: ${event.approved ? "approved" : "rejected"}`;
     case "run.completed":
     case "run.max_steps":
       return event.answer;
+    case "run.rejected":
+      return event.reason;
     case "run.failed":
       return event.error;
   }
 }
+
+type PendingApproval = {
+  runId: string;
+  tool: string;
+  iteration: number;
+  arguments: Record<string, unknown>;
+};
 
 export function App() {
   const [task, setTask] = useState("");
@@ -49,6 +65,8 @@ export function App() {
   const [answer, setAnswer] = useState<string | null>(null);
   const [apiOnline, setApiOnline] = useState(false);
   const [runtime, setRuntime] = useState<Runtime>("python");
+  const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
+  const [deciding, setDeciding] = useState(false);
   const [pythonRuntime, setPythonRuntime] = useState<{
     available: boolean;
     executable: string;
@@ -93,6 +111,7 @@ export function App() {
     setEvents([]);
     setAnswer(null);
     setError(null);
+    setPendingApproval(null);
     setRunning(true);
 
     try {
@@ -124,7 +143,23 @@ export function App() {
           if (agentEvent.type === "run.completed" || agentEvent.type === "run.max_steps") {
             setAnswer(agentEvent.answer);
           }
-          if (agentEvent.type === "run.failed") setError(agentEvent.error);
+          if (agentEvent.type === "run.failed") {
+            setError(agentEvent.error);
+            setPendingApproval(null);
+          }
+          if (agentEvent.type === "run.rejected") {
+            setError(agentEvent.reason);
+            setPendingApproval(null);
+          }
+          if (agentEvent.type === "approval.required") {
+            setPendingApproval({
+              runId: agentEvent.runId,
+              tool: agentEvent.tool,
+              iteration: agentEvent.iteration,
+              arguments: agentEvent.arguments,
+            });
+          }
+          if (agentEvent.type === "approval.resolved") setPendingApproval(null);
         }
         if (done) break;
       }
@@ -132,6 +167,27 @@ export function App() {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function decideApproval(approved: boolean) {
+    if (!pendingApproval || deciding) return;
+    setDeciding(true);
+    try {
+      const response = await fetch("/api/agent/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId: pendingApproval.runId, approved }),
+      });
+      if (!response.ok) {
+        const detail = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(detail.error ?? `Approval failed (${response.status})`);
+      }
+      setPendingApproval(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setDeciding(false);
     }
   }
 
@@ -222,13 +278,48 @@ export function App() {
                 {running ? "RUNNING" : events.length ? "FINISHED" : "IDLE"}
               </span>
             </div>
+            {pendingApproval && (
+              <div className="approval-panel" role="alertdialog" aria-label="Tool approval">
+                <p>
+                  <strong>Approval required:</strong> <code>{pendingApproval.tool}</code>{" "}
+                  (iteration {pendingApproval.iteration})
+                </p>
+                <pre>{JSON.stringify(pendingApproval.arguments, null, 2)}</pre>
+                <div className="approval-actions">
+                  <button
+                    type="button"
+                    className="approve-button"
+                    onClick={() => void decideApproval(true)}
+                    disabled={deciding}
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    className="reject-button"
+                    onClick={() => void decideApproval(false)}
+                    disabled={deciding}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            )}
             {events.length === 0 ? (
               <p className="empty-state">Run events will appear here when preparation starts.</p>
             ) : (
               <ol className="event-list">
                 {events.map((item, index) => (
                   <li className="event-row" key={`${item.type}-${index}`}>
-                    <span className={`event-marker ${item.type.includes("failed") ? "failed" : ""}`} />
+                    <span
+                      className={`event-marker ${
+                        item.type.includes("failed") || item.type === "run.rejected"
+                          ? "failed"
+                          : item.type === "approval.required"
+                            ? "pending"
+                            : ""
+                      }`}
+                    />
                     <div>
                       <strong>{eventLabel[item.type]}</strong>
                       <p>{eventDetail(item)}</p>

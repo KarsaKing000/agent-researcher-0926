@@ -65,6 +65,17 @@ h2 { margin: 0; font-size: 16px; line-height: 1.3; }
 .event-row:not(:last-child)::after { content: ""; position: absolute; left: 4px; top: 12px; bottom: -2px; width: 1px; background: #cbd8d7; }
 .event-marker { z-index: 1; width: 9px; height: 9px; margin-top: 4px; border: 2px solid #21847b; border-radius: 50%; background: #f4f7f7; }
 .event-marker.failed { border-color: #bd4d43; }
+.event-marker.pending { border-color: #c9901e; background: #fdf3df; }
+.approval-panel { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid #e0c98f; border-left: 4px solid #c9901e; border-radius: 6px; background: #fffaf0; }
+.approval-panel p { margin: 0 0 8px; font-size: 13px; line-height: 1.4; }
+.approval-panel pre { margin: 0 0 10px; padding: 10px; border: 1px solid #eadfbf; border-radius: 4px; background: #fff; font-size: 11.5px; line-height: 1.45; max-height: 150px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-actions { display: flex; gap: 8px; }
+.approve-button, .reject-button { min-height: 32px; border: 0; border-radius: 4px; padding: 0 14px; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+.approve-button { background: #126b66; color: #fff; }
+.approve-button:hover:not(:disabled) { background: #0b5753; }
+.reject-button { background: #f3e6e4; color: #8c352e; }
+.reject-button:hover:not(:disabled) { background: #ead4d1; }
+.approve-button:disabled, .reject-button:disabled { opacity: 0.55; cursor: not-allowed; }
 .event-row strong { display: block; font-size: 13px; font-weight: 650; }
 .event-row p { margin: 3px 0 11px; color: #687879; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 

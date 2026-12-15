@@ -4,13 +4,20 @@ The Fastify API starts this module as a child process. Every line written to
 stdout is one event, and the event shapes match the TypeScript ``AgentEvent``
 union used by the browser workspace:
 
-    {"type": "run.started",   "task": "..."}
+    {"type": "run.started",   "runId": "...", "task": "..."}
     {"type": "decision",      "iteration": 1, "action": {...}}
     {"type": "tool.started",  "iteration": 1, "name": "..."}
     {"type": "tool.completed","iteration": 1, "name": "...", "durationMs": 0.4, "result": {...}}
-    {"type": "run.completed", "iterations": 2, "answer": "..."}
+    {"type": "approval.required", "runId": "...", "iteration": 2, "tool": "...", "arguments": {...}}
+    {"type": "approval.resolved", "runId": "...", "tool": "...", "approved": true}
+    {"type": "run.completed", "iterations": 5, "answer": "..."}
+    {"type": "run.rejected",  "iterations": 2, "reason": "Human rejected tool call: ..."}
     {"type": "run.failed",    "iterations": 1, "error": "..."}
     {"type": "run.max_steps", "iterations": 4, "answer": "..."}
+
+With ``--interactive`` the process reads one decision line (``approve`` or
+``reject``) from stdin whenever a tool requires approval, so the Fastify API
+can pause a run, ask the browser, and resume the same process.
 
 The demo planner is deterministic on purpose: the integration, the event
 contract, the security policy and the trace can be exercised without provider
@@ -29,9 +36,12 @@ import json
 import os
 import sys
 import time
+import uuid
+from pathlib import Path
 from typing import Any
 
 from agent_researcher.agent import ResearchAgent
+from agent_researcher.knowledge_tools import KnowledgeSearchTool, KnowledgeStoreTool
 from agent_researcher.llm import (
     ChatCompletionClient,
     LLMError,
@@ -40,11 +50,43 @@ from agent_researcher.llm import (
     read_llm_settings,
 )
 from agent_researcher.observability import TraceRecorder
+from agent_researcher.rag import (
+    AdvancedRAGPipeline,
+    KnowledgeDocument,
+    KnowledgeMemory,
+)
 from agent_researcher.registry import ToolRegistry
 from agent_researcher.schemas import AgentAction
 from agent_researcher.security import redact_sensitive
 from agent_researcher.state import AgentState
 from agent_researcher.tools import CallableTool, Tool
+
+KNOWLEDGE_NAMESPACE = "default"
+
+SEED_DOCUMENTS = (
+    KnowledgeDocument(
+        text=(
+            "Interview preparation starts with the role scope: confirm the team, "
+            "the stack and the interview format with the recruiter."
+        ),
+        source="guide/role-scope",
+    ),
+    KnowledgeDocument(
+        text=(
+            "Use STAR to structure behavioural answers: Situation, Task, Action, "
+            "Result, and keep one measurable result per story."
+        ),
+        source="guide/star",
+    ),
+    KnowledgeDocument(
+        text=(
+            "Backend interviews often cover HTTP status codes, caching, rate "
+            "limiting, database indexes and transactions; prepare one concrete "
+            "example for each."
+        ),
+        source="guide/backend",
+    ),
+)
 
 FINDINGS = (
     "Clarify the target company, role, and interview focus.",
@@ -84,35 +126,71 @@ def readiness_check(topic: str, findings: list[str] | None = None) -> dict[str, 
     }
 
 
-class OutlinePlanner:
-    """Two-step deterministic planner used when no provider is configured.
+def knowledge_store_path() -> Path:
+    """SQLite file shared by the Web demo's search and store tools."""
+    configured = os.getenv("AGENT_KNOWLEDGE_DB")
+    if configured:
+        return Path(configured)
+    return Path(__file__).resolve().parents[1] / ".agent-knowledge" / "demo.sqlite3"
 
-    Step 1 asks for an outline, step 2 turns the outline into a checklist and
-    answers. The ordering is fixed so the demo output is reproducible.
+
+def open_knowledge() -> tuple[KnowledgeMemory, AdvancedRAGPipeline]:
+    """Open the demo knowledge base and seed it once so retrieval is non-empty."""
+    memory = KnowledgeMemory(knowledge_store_path())
+    pipeline = AdvancedRAGPipeline(memory)
+    if memory.count_documents(namespace=KNOWLEDGE_NAMESPACE) == 0:
+        pipeline.ingest(SEED_DOCUMENTS, namespace=KNOWLEDGE_NAMESPACE)
+    return memory, pipeline
+
+
+class OutlinePlanner:
+    """Deterministic planner used when no provider is configured.
+
+    1. outline the topic, 2. store a note (needs human approval),
+    3. retrieve knowledge, 4. build the checklist, 5. answer with sources.
     """
 
     def decide(self, state: AgentState) -> AgentAction:
-        if not state.tool_results:
+        results = state.tool_results
+        if not results:
             return AgentAction("tool_call", "research_preview", {"topic": state.task})
 
-        latest = state.tool_results[-1]
-        if isinstance(latest, dict) and "findings" in latest:
+        if len(results) == 1:
+            findings = results[0].get("findings", []) if isinstance(results[0], dict) else []
+            note = f"Interview preparation notes for {state.task}: " + " ".join(findings)
+            return AgentAction(
+                "tool_call",
+                "knowledge_store",
+                {"text": note, "source": "agent-researcher"},
+            )
+
+        if len(results) == 2:
+            return AgentAction(
+                "tool_call", "knowledge_search", {"query": state.task, "top_k": 3}
+            )
+
+        if len(results) == 3:
+            findings = results[0].get("findings", []) if isinstance(results[0], dict) else []
             return AgentAction(
                 "tool_call",
                 "readiness_check",
-                {"topic": state.task, "findings": list(latest["findings"])},
+                {"topic": state.task, "findings": list(findings)},
             )
 
-        checklist = latest.get("checklist", []) if isinstance(latest, dict) else []
-        findings = state.tool_results[0].get("findings", []) if state.tool_results else []
+        findings = results[0].get("findings", []) if isinstance(results[0], dict) else []
+        checklist = results[3].get("checklist", []) if len(results) > 3 and isinstance(results[3], dict) else []
+        search = results[2].get("results", []) if len(results) > 2 and isinstance(results[2], dict) else []
+        summary = results[0].get("summary", "") if isinstance(results[0], dict) else ""
         lines = [f"- {item}" for item in findings]
         lines.append("")
         lines.extend(f"- [ ] {item}" for item in checklist)
-        summary = (
-            state.tool_results[0].get("summary", "")
-            if state.tool_results
-            else ""
-        )
+        if search:
+            lines.append("")
+            lines.append("Retrieved knowledge:")
+            for item in search[:3]:
+                source = item.get("source", "knowledge")
+                text = str(item.get("text", ""))[:120]
+                lines.append(f"- {source}: {text}")
         return AgentAction(
             "final",
             arguments={"content": f"{summary}\n\n{chr(10).join(lines)}"},
@@ -152,6 +230,7 @@ class StreamingTool(Tool):
         self.description = inner.description
         self.input_schema = inner.input_schema
         self.tags = list(getattr(inner, "tags", []))
+        self.requires_approval = bool(getattr(inner, "requires_approval", False))
 
     def run(self, **kwargs: Any) -> Any:
         iteration = self.context.get("iteration", 0)
@@ -171,8 +250,11 @@ class StreamingTool(Tool):
         return result
 
 
-def demo_tools() -> list[Tool]:
-    return [
+def demo_tools(
+    pipeline: AdvancedRAGPipeline | None = None,
+    memory: KnowledgeMemory | None = None,
+) -> list[Tool]:
+    tools: list[Tool] = [
         CallableTool(
             "research_preview",
             "Build a deterministic starter outline for an interview topic.",
@@ -199,6 +281,11 @@ def demo_tools() -> list[Tool]:
             readiness_check,
         ),
     ]
+    if pipeline is not None:
+        tools.append(KnowledgeSearchTool(pipeline, namespace=KNOWLEDGE_NAMESPACE))
+    if memory is not None:
+        tools.append(KnowledgeStoreTool(memory, namespace=KNOWLEDGE_NAMESPACE))
+    return tools
 
 
 def resolve_provider(requested: str | None, settings: LLMSettings) -> str:
@@ -228,19 +315,21 @@ def build_agent(
     reproducible without network access.
     """
     context: dict[str, int] = {"iteration": 0}
-    tools = demo_tools()
+    settings = read_llm_settings()
+    mode = resolve_provider(provider, settings)
+    if mode == "llm" and not settings.configured:
+        raise SystemExit(
+            "AGENT_LLM_PROVIDER asks for a hosted planner but no API key is set. "
+            "Put AGENT_LLM_API_KEY (or DEEPSEEK_API_KEY) in the environment or .env, "
+            "or run with --provider deterministic."
+        )
+
+    memory, pipeline = open_knowledge()
+    tools = demo_tools(pipeline, memory)
     registry = ToolRegistry()
     registry.register_many([StreamingTool(tool, context) for tool in tools])
 
-    settings = read_llm_settings()
-    mode = resolve_provider(provider, settings)
     if mode == "llm":
-        if not settings.configured:
-            raise SystemExit(
-                "AGENT_LLM_PROVIDER asks for a hosted planner but no API key is set. "
-                "Put AGENT_LLM_API_KEY (or DEEPSEEK_API_KEY) in the environment or .env, "
-                "or run with --provider deterministic."
-            )
         planner: Any = LLMPlanner(ChatCompletionClient(settings), tools)
         print(
             f"[cli] provider={settings.provider} model={settings.model}",
@@ -335,18 +424,65 @@ def check_llm() -> int:
     return 0
 
 
-def run_stream(task: str, max_steps: int, provider: str | None = None) -> int:
-    """Drive the Agent step by step so every event is emitted while it happens."""
+def run_stream(
+    task: str,
+    max_steps: int,
+    provider: str | None = None,
+    *,
+    run_id: str | None = None,
+    interactive: bool = False,
+) -> int:
+    """Drive the Agent step by step so every event is emitted while it happens.
+
+    When a tool needs approval and ``interactive`` is set, the process emits an
+    ``approval.required`` event and waits for one stdin line (``approve`` or
+    ``reject``) before calling ``ResearchAgent.approve_pending``.
+    """
+    run_id = run_id or uuid.uuid4().hex[:12]
     agent, _ = build_agent(provider)
     state = AgentState(task=task, max_iterations=max_steps)
-    emit({"type": "run.started", "task": task})
+    emit({"type": "run.started", "runId": run_id, "task": task})
 
     try:
-        while (
-            not state.finished
-            and state.status != "awaiting_approval"
-            and state.iteration < max_steps
-        ):
+        while not state.finished:
+            if state.status == "awaiting_approval":
+                pending = state.pending_approval or {}
+                tool = str(pending.get("tool_name") or "unknown")
+                emit(
+                    {
+                        "type": "approval.required",
+                        "runId": run_id,
+                        "iteration": state.iteration,
+                        "tool": tool,
+                        "arguments": pending.get("arguments", {}),
+                    }
+                )
+                if not interactive:
+                    emit(
+                        {
+                            "type": "run.failed",
+                            "iterations": state.iteration,
+                            "error": (
+                                f"Human approval required for tool: {tool} "
+                                "(rerun with --interactive to approve)"
+                            ),
+                        }
+                    )
+                    return 0
+                decision = sys.stdin.readline().strip().lower()
+                approved = decision in {"approve", "approved", "y", "yes"}
+                emit(
+                    {
+                        "type": "approval.resolved",
+                        "runId": run_id,
+                        "tool": tool,
+                        "approved": approved,
+                    }
+                )
+                agent.approve_pending(state, approved=approved)
+                continue
+            if state.iteration >= max_steps:
+                break
             agent.run_once(state)
     except Exception as error:  # defensive: report instead of a bare traceback
         emit({"type": "run.failed", "iterations": state.iteration, "error": str(error)})
@@ -363,6 +499,15 @@ def run_stream(task: str, max_steps: int, provider: str | None = None) -> int:
     elif state.status == "failed":
         detail = state.errors[-1] if state.errors else "Agent run failed"
         emit({"type": "run.failed", "iterations": state.iteration, "error": detail})
+    elif state.status == "rejected":
+        detail = state.errors[-1] if state.errors else "Human rejected the pending tool call"
+        emit(
+            {
+                "type": "run.rejected",
+                "iterations": state.iteration,
+                "reason": detail,
+            }
+        )
     elif state.status == "awaiting_approval":
         pending = state.pending_approval or {}
         emit(
@@ -385,8 +530,9 @@ def run_stream(task: str, max_steps: int, provider: str | None = None) -> int:
 
 def describe() -> int:
     """Print the tool catalogue as one JSON object for runtime discovery."""
+    memory = KnowledgeMemory()
     registry = ToolRegistry()
-    registry.register_many(demo_tools())
+    registry.register_many(demo_tools(AdvancedRAGPipeline(memory), memory))
     print(json.dumps({"tools": registry.describe()}, ensure_ascii=False))
     return 0
 
@@ -418,6 +564,15 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print the tool catalogue instead of running the Agent",
     )
+    parser.add_argument(
+        "--run-id",
+        help="identifier echoed in approval events (default: a random id)",
+    )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="read approve/reject decisions from stdin when a tool needs approval",
+    )
     args = parser.parse_args(argv)
 
     if args.describe:
@@ -431,7 +586,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_steps < 1:
         parser.error("--max-steps must be at least 1")
 
-    return run_stream(args.task.strip(), args.max_steps, args.provider)
+    interactive = args.interactive or sys.stdin.isatty()
+    return run_stream(
+        args.task.strip(),
+        args.max_steps,
+        args.provider,
+        run_id=args.run_id,
+        interactive=interactive,
+    )
 
 
 if __name__ == "__main__":

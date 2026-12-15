@@ -1,7 +1,14 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+import { randomUUID } from "node:crypto";
 import { PassThrough } from "node:stream";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { TypeScriptAgent, type Planner, type Tool } from "./agent.js";
-import { probePlanner, probePython, runPythonAgent } from "./python-agent.js";
+import {
+  listPythonTools,
+  probePlanner,
+  probePython,
+  runPythonAgent,
+} from "./python-agent.js";
 
 export type AgentFactory = () => TypeScriptAgent;
 
@@ -88,10 +95,20 @@ const runBodySchema = {
 
 export function buildServer(agentFactory: AgentFactory = createDemoAgent): FastifyInstance {
   const app = Fastify({ logger: true });
+  const activeRuns = new Map<string, ChildProcessWithoutNullStreams>();
 
   app.get("/health", async () => ({ status: "ok" }));
 
-  app.get("/api/tools", async () => agentFactory().registry.list());
+  // Prefer the tools the Python Agent actually registers; fall back to the
+  // in-process demo registry when the interpreter is missing.
+  app.get("/api/tools", async () => {
+    const python = await probePython();
+    if (python.available) {
+      const tools = await listPythonTools();
+      if (tools && tools.length > 0) return tools;
+    }
+    return agentFactory().registry.list();
+  });
 
   // The workspace asks once whether the Python runtime is usable before
   // offering it, so a container without python3 degrades to the TypeScript demo.
@@ -131,6 +148,8 @@ export function buildServer(agentFactory: AgentFactory = createDemoAgent): Fasti
   );
 
   // The Python runtime owns the Agent loop; this route relays its events over SSE.
+  // A tool that needs approval pauses the child process on stdin until
+  // POST /api/agent/approve sends "approve" or "reject".
   app.post<{ Body: { task: string; maxSteps?: number } }>(
     "/api/agent/run",
     { schema: { body: runBodySchema } },
@@ -138,8 +157,29 @@ export function buildServer(agentFactory: AgentFactory = createDemoAgent): Fasti
       const task = request.body.task.trim();
       if (!task) return reply.code(400).send({ error: "task must not be blank" });
 
+      const runId = randomUUID();
       const bridge = openEventStream(reply);
-      void runPythonAgent({ task, maxSteps: request.body.maxSteps, onEvent: bridge.send })
+      bridge.stream.once("close", () => {
+        const child = activeRuns.get(runId);
+        if (child) {
+          activeRuns.delete(runId);
+          child.kill();
+        }
+      });
+
+      void runPythonAgent({
+        task,
+        maxSteps: request.body.maxSteps,
+        runId,
+        interactive: true,
+        onEvent: bridge.send,
+        onChild: (child) => {
+          activeRuns.set(runId, child);
+          child.once("close", () => {
+            if (activeRuns.get(runId) === child) activeRuns.delete(runId);
+          });
+        },
+      })
         .then((result) => {
           app.log.info(
             { exitCode: result.exitCode, failed: result.failed },
@@ -157,6 +197,31 @@ export function buildServer(agentFactory: AgentFactory = createDemoAgent): Fasti
         });
 
       return reply.send(bridge.stream);
+    },
+  );
+
+  app.post<{ Body: { runId: string; approved: boolean } }>(
+    "/api/agent/approve",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["runId", "approved"],
+          additionalProperties: false,
+          properties: {
+            runId: { type: "string", minLength: 1, maxLength: 80 },
+            approved: { type: "boolean" },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const child = activeRuns.get(request.body.runId);
+      if (!child || child.exitCode !== null) {
+        return reply.code(404).send({ error: "unknown or already finished run" });
+      }
+      child.stdin?.write(`${request.body.approved ? "approve" : "reject"}\n`);
+      return { ok: true };
     },
   );
 

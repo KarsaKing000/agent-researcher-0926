@@ -18,6 +18,7 @@ venv/
 # 测试与运行产物
 pytest-of-*/
 .pytest_cache/
+.agent-knowledge/
 
 # 程序生成的数据产物
 books.json

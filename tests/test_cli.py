@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def run_cli(
     *arguments: str,
     extra_env: dict[str, str] | None = None,
+    input_text: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     environment = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(ROOT)}
     if extra_env:
@@ -24,6 +25,7 @@ def run_cli(
         capture_output=True,
         text=True,
         encoding="utf-8",
+        input=input_text if input_text is not None else "",
         env=environment,
         check=False,
     )
@@ -33,26 +35,100 @@ def parse_events(stdout: str) -> list[dict]:
     return [json.loads(line) for line in stdout.splitlines() if line.strip()]
 
 
-def test_cli_streams_the_event_contract() -> None:
-    result = run_cli("--task", "prepare for a backend engineer interview")
+def knowledge_env(tmp_path: Path) -> dict[str, str]:
+    return {"AGENT_KNOWLEDGE_DB": str(tmp_path / "knowledge.sqlite3")}
+
+
+def test_cli_streams_events_and_pauses_for_approval(tmp_path: Path) -> None:
+    result = run_cli(
+        "--task",
+        "prepare for a backend engineer interview",
+        "--provider",
+        "deterministic",
+        "--interactive",
+        "--run-id",
+        "test-run-1",
+        extra_env=knowledge_env(tmp_path),
+        input_text="approve\n",
+    )
 
     assert result.returncode == 0, result.stderr
     events = parse_events(result.stdout)
     types = [event["type"] for event in events]
 
-    assert types[0] == "run.started"
-    assert types[-1] == "run.completed"
-    assert types.count("decision") == 3
-    assert types.count("tool.started") == 2
-    assert types.count("tool.completed") == 2
-
-    assert events[0]["task"] == "prepare for a backend engineer interview"
+    assert types == [
+        "run.started",
+        "decision",
+        "tool.started",
+        "tool.completed",
+        "decision",
+        "approval.required",
+        "approval.resolved",
+        "tool.started",
+        "tool.completed",
+        "decision",
+        "tool.started",
+        "tool.completed",
+        "decision",
+        "tool.started",
+        "tool.completed",
+        "decision",
+        "run.completed",
+    ]
+    assert events[0]["runId"] == "test-run-1"
     assert events[1]["action"]["name"] == "research_preview"
-    assert events[3]["name"] == "research_preview"
-    assert isinstance(events[3]["durationMs"], (int, float))
-    assert events[-1]["iterations"] == 3
-    assert "readiness" not in events[-1]["answer"].lower()
+    assert events[4]["action"]["name"] == "knowledge_store"
+    assert events[5]["tool"] == "knowledge_store"
+    assert events[5]["runId"] == "test-run-1"
+    assert events[6]["approved"] is True
+    assert events[9]["action"]["name"] == "knowledge_search"
+    assert events[-1]["iterations"] == 5
     assert "- [ ]" in events[-1]["answer"]
+    assert "Retrieved knowledge" in events[-1]["answer"]
+
+
+def test_cli_rejection_ends_the_run_without_storing(tmp_path: Path) -> None:
+    result = run_cli(
+        "--task",
+        "prepare for a backend interview",
+        "--provider",
+        "deterministic",
+        "--interactive",
+        extra_env=knowledge_env(tmp_path),
+        input_text="reject\n",
+    )
+
+    assert result.returncode == 0, result.stderr
+    events = parse_events(result.stdout)
+    types = [event["type"] for event in events]
+
+    assert "approval.required" in types
+    assert "approval.resolved" in types
+    assert types[-1] == "run.rejected"
+    assert "run.completed" not in types
+    resolved = next(event for event in events if event["type"] == "approval.resolved")
+    assert resolved["approved"] is False
+    assert not any(
+        event["type"] == "tool.started" and event["name"] == "knowledge_store"
+        for event in events
+    )
+
+
+def test_cli_without_interactive_reports_pending_approval(tmp_path: Path) -> None:
+    result = run_cli(
+        "--task",
+        "prepare for a backend interview",
+        "--provider",
+        "deterministic",
+        extra_env=knowledge_env(tmp_path),
+    )
+
+    assert result.returncode == 0, result.stderr
+    events = parse_events(result.stdout)
+    types = [event["type"] for event in events]
+
+    assert types[-2:] == ["approval.required", "run.failed"]
+    assert "--interactive" in events[-1]["error"]
 
 
 def test_cli_describes_the_tool_catalogue() -> None:
@@ -61,7 +137,12 @@ def test_cli_describes_the_tool_catalogue() -> None:
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     names = [tool["name"] for tool in payload["tools"]]
-    assert names == ["research_preview", "readiness_check"]
+    assert names == [
+        "research_preview",
+        "readiness_check",
+        "knowledge_search",
+        "knowledge_store",
+    ]
     assert payload["tools"][0]["inputSchema"]["required"] == ["topic"]
 
 

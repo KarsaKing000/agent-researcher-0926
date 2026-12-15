@@ -69,7 +69,7 @@ def _free_port() -> int:
         return probe.getsockname()[1]
 
 
-def test_cli_is_driven_by_an_openai_compatible_provider() -> None:
+def test_cli_is_driven_by_an_openai_compatible_provider(tmp_path) -> None:
     FakeProvider.replies = list(REPLIES)
     FakeProvider.requests = []
     port = _free_port()
@@ -84,6 +84,7 @@ def test_cli_is_driven_by_an_openai_compatible_provider() -> None:
         "AGENT_LLM_API_KEY": "sk-contract-test",
         "AGENT_LLM_MODEL": "contract-model",
         "AGENT_LLM_TIMEOUT": "10",
+        "AGENT_KNOWLEDGE_DB": str(tmp_path / "knowledge.sqlite3"),
         "PYTHONIOENCODING": "utf-8",
         "PYTHONPATH": str(ROOT),
     }

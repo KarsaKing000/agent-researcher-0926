@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -8,6 +8,9 @@ import type { AgentEvent } from "./agent.js";
 export type PythonAgentOptions = {
   task: string;
   maxSteps?: number;
+  runId?: string;
+  interactive?: boolean;
+  onChild?: (child: ChildProcessWithoutNullStreams) => void;
   pythonExecutable?: string;
   rootDir?: string;
   timeoutMs?: number;
@@ -31,13 +34,17 @@ const EVENT_TYPES = new Set<AgentEvent["type"]>([
   "decision",
   "tool.started",
   "tool.completed",
+  "approval.required",
+  "approval.resolved",
   "run.completed",
+  "run.rejected",
   "run.failed",
   "run.max_steps",
 ]);
 
 const TERMINAL_TYPES = new Set<AgentEvent["type"]>([
   "run.completed",
+  "run.rejected",
   "run.failed",
   "run.max_steps",
 ]);
@@ -188,6 +195,60 @@ export function probePlanner(
   });
 }
 
+export type PythonToolInfo = {
+  name: string;
+  description: string;
+};
+
+/** Ask the Python runtime for the tools its Agent registers. */
+export function listPythonTools(
+  executable: string = resolvePythonExecutable(),
+  rootDir: string = resolveAgentRoot(),
+  timeoutMs = 8_000,
+): Promise<PythonToolInfo[] | null> {
+  return new Promise<PythonToolInfo[] | null>((resolveTools) => {
+    let settled = false;
+    const finish = (tools: PythonToolInfo[] | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolveTools(tools);
+    };
+
+    const child = spawn(executable, ["-m", "agent_researcher.cli", "--describe"], {
+      cwd: rootDir,
+      windowsHide: true,
+    });
+    let output = "";
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(null);
+    }, timeoutMs);
+
+    child.on("error", () => finish(null));
+    child.stdout?.on("data", (chunk: Buffer) => {
+      output += chunk.toString("utf8");
+    });
+    child.on("close", (exitCode: number | null) => {
+      if (exitCode !== 0) return finish(null);
+      try {
+        const parsed = JSON.parse(output.trim()) as {
+          tools?: Array<{ name?: unknown; description?: unknown }>;
+        };
+        const tools = (parsed.tools ?? [])
+          .filter((tool) => typeof tool.name === "string")
+          .map((tool) => ({
+            name: String(tool.name),
+            description: String(tool.description ?? ""),
+          }));
+        finish(tools);
+      } catch {
+        finish(null);
+      }
+    });
+  });
+}
+
 /**
  * Run the Python Agent once and forward every protocol event to `onEvent`.
  *
@@ -199,6 +260,8 @@ export function runPythonAgent(options: PythonAgentOptions): Promise<PythonAgent
   const python = options.pythonExecutable ?? resolvePythonExecutable(root);
   const args = ["-m", "agent_researcher.cli", "--task", options.task];
   if (options.maxSteps !== undefined) args.push("--max-steps", String(options.maxSteps));
+  if (options.runId !== undefined) args.push("--run-id", options.runId);
+  if (options.interactive) args.push("--interactive");
   const timeoutMs = options.timeoutMs ?? Number(process.env.AGENT_RUN_TIMEOUT_MS ?? 120_000);
 
   return new Promise<PythonAgentResult>((resolveResult) => {
@@ -207,6 +270,7 @@ export function runPythonAgent(options: PythonAgentOptions): Promise<PythonAgent
       env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" },
       windowsHide: true,
     });
+    options.onChild?.(child);
 
     let stderr = "";
     let failed = false;

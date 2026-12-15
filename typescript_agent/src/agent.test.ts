@@ -54,6 +54,27 @@ test("Fastify exposes the Python runtime probe", async () => {
   }
 });
 
+test("Fastify rejects approval for an unknown run", async () => {
+  const app = buildServer();
+  try {
+    const missing = await app.inject({
+      method: "POST",
+      url: "/api/agent/approve",
+      payload: { runId: "no-such-run", approved: true },
+    });
+    assert.equal(missing.statusCode, 404);
+
+    const invalid = await app.inject({
+      method: "POST",
+      url: "/api/agent/approve",
+      payload: { runId: "x" },
+    });
+    assert.equal(invalid.statusCode, 400);
+  } finally {
+    await app.close();
+  }
+});
+
 test("Fastify streams Agent events and validates research input", async () => {
   const app = buildServer();
   try {
