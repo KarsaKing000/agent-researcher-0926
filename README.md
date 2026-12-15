@@ -108,7 +108,7 @@ probe fails.
 ```powershell
 Set-Location typescript_agent
 npm run typecheck
-npm test          # 8 tests: Agent SDK, SSE routes, JSONL bridge, probe
+npm test          # 9 tests: Agent SDK, SSE routes, JSONL bridge, planner probe
 npm run build
 Set-Location ..
 .\.venv\Scripts\python.exe -m pytest -q
