@@ -15,9 +15,12 @@ Two runtimes ship in one repository and are wired together:
   forwards the browser's approve/reject decision back to the paused process.
 
 The default run exercises all of it: a deterministic planner asks for an
-outline, stores a note through a tool that **requires human approval**, searches
-the SQLite-backed knowledge base (overlapping chunks, BM25 + hashing-vector
-hybrid retrieval), builds a readiness checklist and answers with sources.
+outline, searches the local SQLite-backed knowledge base (overlapping chunks,
+BM25 + hashing-vector hybrid retrieval) **before** writing anything, then stores
+a note through a tool that **requires human approval**, builds a readiness
+checklist and answers with local source identifiers. The search-before-write
+order matters: the chunks shown in the answer already existed (seeded guides or
+notes approved in earlier runs), so the run does not retrieve its own write.
 
 ## Architecture
 
@@ -108,16 +111,19 @@ $ python -m agent_researcher.cli --task "prepare for a platform engineer intervi
 {"type":"decision","iteration":1,"action":{"type":"tool_call","name":"research_preview","arguments":{"topic":"prepare for a platform engineer interview"}}}
 {"type":"tool.started","iteration":1,"name":"research_preview"}
 {"type":"tool.completed","iteration":1,"name":"research_preview","durationMs":0.005,"result":{"summary":"…","findings":["…"]}}
-{"type":"decision","iteration":2,"action":{"type":"tool_call","name":"knowledge_store","arguments":{"text":"…","source":"agent-researcher"}}}
-{"type":"approval.required","runId":"…","iteration":2,"tool":"knowledge_store","arguments":{"text":"…"}}
+{"type":"decision","iteration":2,"action":{"type":"tool_call","name":"knowledge_search","arguments":{"query":"prepare for a platform engineer interview","top_k":3}}}
+{"type":"tool.started","iteration":2,"name":"knowledge_search"}
+{"type":"tool.completed","iteration":2,"name":"knowledge_search","durationMs":1.0,"result":{"results":[{"source":"guide/backend","lexical_score":2.19,"vector_score":0.19,…}]}}
+{"type":"decision","iteration":3,"action":{"type":"tool_call","name":"knowledge_store","arguments":{"text":"…","source":"agent-researcher"}}}
+{"type":"approval.required","runId":"…","iteration":3,"tool":"knowledge_store","arguments":{"text":"…"}}
 approve
 {"type":"approval.resolved","runId":"…","tool":"knowledge_store","approved":true}
-{"type":"tool.started","iteration":2,"name":"knowledge_store"}
-{"type":"tool.completed","iteration":2,"name":"knowledge_store","durationMs":4.5,"result":{"stored":true,"document_id":"…"}}
-{"type":"decision","iteration":3,"action":{"type":"tool_call","name":"knowledge_search","arguments":{"query":"prepare for a platform engineer interview","top_k":3}}}
-{"type":"tool.completed","iteration":3,"name":"knowledge_search","durationMs":1.0,"result":{"results":[{"source":"guide/backend","lexical_score":2.19,"vector_score":0.19,…}]}}
+{"type":"tool.started","iteration":3,"name":"knowledge_store"}
+{"type":"tool.completed","iteration":3,"name":"knowledge_store","durationMs":4.5,"result":{"stored":true,"document_id":"…"}}
 {"type":"decision","iteration":4,"action":{"type":"tool_call","name":"readiness_check","arguments":{…}}}
-{"type":"decision","iteration":5,"action":{"type":"final","content":"…Retrieved knowledge:\n- agent-researcher: …"}}
+{"type":"tool.started","iteration":4,"name":"readiness_check"}
+{"type":"tool.completed","iteration":4,"name":"readiness_check","durationMs":0.004,"result":{"evidence_items":3,"ready":true,…}}
+{"type":"decision","iteration":5,"action":{"type":"final","content":"…Retrieved from the local knowledge base (local IDs, not web links):\n- guide/backend: …"}}
 {"type":"run.completed","iterations":5,"answer":"…"}
 ```
 
@@ -217,11 +223,20 @@ the CLI or the SSE stream.
 The default planner is deterministic on purpose: the integration, the event
 contract, the tool policy, RAG retrieval and the approval gate can be exercised
 without provider credentials. A hosted planner ships behind the configuration
-above. The default demo reads a local SQLite knowledge base seeded with a few
-guide notes and does not fetch the live web, so the answer stays a structured
-preparation outline rather than verified company-specific research. The
-page-fetching module stays available as a separate runtime component for that
-next step.
+above, but it is not configured by default.
+
+- **No live web search.** The run does not search the internet or fetch company
+  pages; the page-fetching module stays available as a separate runtime
+  component. Answers are a structured preparation outline, not verified
+  company-specific research.
+- **Small local knowledge base.** Retrieval reads a local SQLite store seeded
+  with a few guide notes, plus notes a human approved in earlier runs.
+- **Sources are local identifiers.** `guide/backend` and similar values are
+  document IDs in that store, not URLs.
+- **Search before write.** The default flow queries the store before writing,
+  so the answer does not cite the note the same run just stored. Retrieval
+  matching the seeded guides proves the store/retrieval wiring and provenance;
+  it is not independent verification of the advice.
 
 ## Deployment
 

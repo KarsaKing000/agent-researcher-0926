@@ -146,8 +146,14 @@ def open_knowledge() -> tuple[KnowledgeMemory, AdvancedRAGPipeline]:
 class OutlinePlanner:
     """Deterministic planner used when no provider is configured.
 
-    1. outline the topic, 2. store a note (needs human approval),
-    3. retrieve knowledge, 4. build the checklist, 5. answer with sources.
+    The order matters: the knowledge search runs *before* this run stores its
+    own note, so retrieved chunks come from material that already existed
+    (seeded guides and notes approved in earlier runs), not from the write
+    this run is about to make.
+
+    1. outline the topic, 2. search the local knowledge base,
+    3. store a note (needs human approval), 4. build the checklist,
+    5. answer with local source identifiers.
     """
 
     def decide(self, state: AgentState) -> AgentAction:
@@ -156,17 +162,17 @@ class OutlinePlanner:
             return AgentAction("tool_call", "research_preview", {"topic": state.task})
 
         if len(results) == 1:
+            return AgentAction(
+                "tool_call", "knowledge_search", {"query": state.task, "top_k": 3}
+            )
+
+        if len(results) == 2:
             findings = results[0].get("findings", []) if isinstance(results[0], dict) else []
             note = f"Interview preparation notes for {state.task}: " + " ".join(findings)
             return AgentAction(
                 "tool_call",
                 "knowledge_store",
                 {"text": note, "source": "agent-researcher"},
-            )
-
-        if len(results) == 2:
-            return AgentAction(
-                "tool_call", "knowledge_search", {"query": state.task, "top_k": 3}
             )
 
         if len(results) == 3:
@@ -179,14 +185,14 @@ class OutlinePlanner:
 
         findings = results[0].get("findings", []) if isinstance(results[0], dict) else []
         checklist = results[3].get("checklist", []) if len(results) > 3 and isinstance(results[3], dict) else []
-        search = results[2].get("results", []) if len(results) > 2 and isinstance(results[2], dict) else []
+        search = results[1].get("results", []) if len(results) > 1 and isinstance(results[1], dict) else []
         summary = results[0].get("summary", "") if isinstance(results[0], dict) else ""
         lines = [f"- {item}" for item in findings]
         lines.append("")
         lines.extend(f"- [ ] {item}" for item in checklist)
         if search:
             lines.append("")
-            lines.append("Retrieved knowledge:")
+            lines.append("Retrieved from the local knowledge base (local IDs, not web links):")
             for item in search[:3]:
                 source = item.get("source", "knowledge")
                 text = str(item.get("text", ""))[:120]

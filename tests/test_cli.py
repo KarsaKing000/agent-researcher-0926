@@ -62,11 +62,11 @@ def test_cli_streams_events_and_pauses_for_approval(tmp_path: Path) -> None:
         "tool.started",
         "tool.completed",
         "decision",
-        "approval.required",
-        "approval.resolved",
         "tool.started",
         "tool.completed",
         "decision",
+        "approval.required",
+        "approval.resolved",
         "tool.started",
         "tool.completed",
         "decision",
@@ -77,14 +77,18 @@ def test_cli_streams_events_and_pauses_for_approval(tmp_path: Path) -> None:
     ]
     assert events[0]["runId"] == "test-run-1"
     assert events[1]["action"]["name"] == "research_preview"
-    assert events[4]["action"]["name"] == "knowledge_store"
-    assert events[5]["tool"] == "knowledge_store"
-    assert events[5]["runId"] == "test-run-1"
-    assert events[6]["approved"] is True
-    assert events[9]["action"]["name"] == "knowledge_search"
+    # Search happens before the note is stored, so the retrieved chunks are
+    # pre-existing knowledge rather than this run's own write.
+    assert events[4]["action"]["name"] == "knowledge_search"
+    assert events[7]["action"]["name"] == "knowledge_store"
+    assert events[8]["tool"] == "knowledge_store"
+    assert events[8]["runId"] == "test-run-1"
+    assert events[9]["approved"] is True
+    assert events[12]["action"]["name"] == "readiness_check"
     assert events[-1]["iterations"] == 5
     assert "- [ ]" in events[-1]["answer"]
-    assert "Retrieved knowledge" in events[-1]["answer"]
+    assert "local knowledge base" in events[-1]["answer"]
+    assert "not web links" in events[-1]["answer"]
 
 
 def test_cli_rejection_ends_the_run_without_storing(tmp_path: Path) -> None:

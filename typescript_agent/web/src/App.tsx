@@ -508,6 +508,11 @@ export function App() {
               ))}
             </ul>
           )}
+          <p className="scope-hint">
+            Local knowledge base only: seeded guides plus approved notes. Search results are local
+            document IDs (e.g. <code>guide/backend</code>), not web links. This demo does not search
+            the live web.
+          </p>
         </section>
       </main>
     </div>
