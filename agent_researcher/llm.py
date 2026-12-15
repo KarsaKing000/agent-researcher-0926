@@ -195,6 +195,84 @@ class ChatCompletionClient:
             raise LLMError("Provider returned an empty message")
         return content
 
+    def stream_complete(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        temperature: float = 0.0,
+        response_format: dict[str, str] | None = None,
+    ) -> Any:
+        """Yield content deltas from a streaming chat completion.
+
+        The provider is asked with ``stream: true`` and SSE frames are parsed
+        incrementally; ``[DONE]`` ends the stream. Errors raise ``LLMError``.
+        """
+        import requests
+
+        payload: dict[str, Any] = {
+            "model": self.settings.model,
+            "messages": list(messages),
+            "temperature": temperature,
+            "stream": True,
+        }
+        if response_format is not None:
+            payload["response_format"] = response_format
+
+        url = f"{self.settings.base_url}/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {self.settings.api_key}",
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+        }
+        post = self._transport or requests.post
+
+        try:
+            response = post(
+                url,
+                headers=headers,
+                json=payload,
+                timeout=self.settings.timeout,
+                stream=True,
+            )
+        except Exception as error:
+            raise LLMError(f"Provider request failed: {_safe(str(error))}") from error
+
+        status = getattr(response, "status_code", 0)
+        if status >= 400:
+            detail = _safe(getattr(response, "text", "") or "")
+            raise LLMError(f"Provider returned HTTP {status}: {detail}")
+
+        def deltas():
+            try:
+                lines = response.iter_lines(decode_unicode=True)
+            except TypeError:
+                lines = (line.decode("utf-8") if isinstance(line, bytes) else line
+                         for line in response.iter_lines())
+            for raw in lines:
+                if not raw:
+                    continue
+                line = raw.strip() if isinstance(raw, str) else str(raw).strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if not data:
+                    continue
+                if data == "[DONE]":
+                    break
+                try:
+                    payload_chunk = json.loads(data)
+                    delta = payload_chunk["choices"][0]["delta"]
+                    content = delta.get("content")
+                except (json.JSONDecodeError, KeyError, IndexError, TypeError) as error:
+                    raise LLMError(f"Unexpected provider stream frame: {_safe(data[:200])}") from error
+                if content:
+                    yield content
+            close = getattr(response, "close", None)
+            if callable(close):
+                close()
+
+        return deltas()
+
 
 SYSTEM_PROMPT = """You are the decision step of a bounded research Agent.
 
@@ -217,11 +295,15 @@ class LLMPlanner:
         *,
         max_result_chars: int = 1500,
         temperature: float = 0.0,
+        on_token: Callable[[str], None] | None = None,
+        on_reset: Callable[[], None] | None = None,
     ) -> None:
         self.client = client
         self.tools = list(tools)
         self.max_result_chars = max_result_chars
         self.temperature = temperature
+        self.on_token = on_token
+        self.on_reset = on_reset
         self.calls = 0
         self.last_latency_ms = 0.0
 
@@ -277,16 +359,32 @@ class LLMPlanner:
         self.calls += 1
         return self._to_action(self.parse_action(content))
 
-    def _complete_with_retry(self, messages: list[dict[str, str]]) -> str:
-        content = self.client.complete(
+    def _complete(self, messages: list[dict[str, str]]) -> str:
+        """One provider call; streams token deltas when an ``on_token`` hook exists."""
+        if self.on_token is None:
+            return self.client.complete(
+                messages,
+                temperature=self.temperature,
+                response_format={"type": "json_object"},
+            )
+        chunks: list[str] = []
+        for delta in self.client.stream_complete(
             messages,
             temperature=self.temperature,
             response_format={"type": "json_object"},
-        )
+        ):
+            chunks.append(delta)
+            self.on_token(delta)
+        return "".join(chunks)
+
+    def _complete_with_retry(self, messages: list[dict[str, str]]) -> str:
+        content = self._complete(messages)
         try:
             self.parse_action(content)
             return content
         except PlannerError as first_error:
+            if self.on_reset is not None:
+                self.on_reset()
             repair = [
                 *messages,
                 {"role": "assistant", "content": content},
@@ -298,11 +396,7 @@ class LLMPlanner:
                     ),
                 },
             ]
-            return self.client.complete(
-                repair,
-                temperature=self.temperature,
-                response_format={"type": "json_object"},
-            )
+            return self._complete(repair)
 
     def _to_action(self, payload: dict[str, Any]) -> AgentAction:
         kind = payload.get("type") or payload.get("action_type")

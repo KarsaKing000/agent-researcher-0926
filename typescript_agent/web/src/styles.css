@@ -76,6 +76,12 @@ h2 { margin: 0; font-size: 16px; line-height: 1.3; }
 .reject-button { background: #f3e6e4; color: #8c352e; }
 .reject-button:hover:not(:disabled) { background: #ead4d1; }
 .approve-button:disabled, .reject-button:disabled { opacity: 0.55; cursor: not-allowed; }
+.activity-controls { display: flex; align-items: center; gap: 8px; }
+.cancel-button { min-height: 26px; border: 1px solid #c9d6d5; border-radius: 4px; padding: 0 10px; background: #fff; color: #526364; font-size: 11px; font-weight: 650; cursor: pointer; }
+.cancel-button:hover { border-color: #bd4d43; color: #8c352e; }
+.stream-block { margin: 14px 0 4px; }
+.stream-label { display: block; margin-bottom: 6px; color: #7b898a; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.stream-block pre { margin: 0; padding: 10px 12px; border: 1px dashed #cbd8d7; border-radius: 4px; background: #fff; color: #263536; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
 .event-row strong { display: block; font-size: 13px; font-weight: 650; }
 .event-row p { margin: 3px 0 11px; color: #687879; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 

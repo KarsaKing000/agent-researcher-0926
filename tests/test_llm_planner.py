@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import json as json_lib
 
 import pytest
 
@@ -21,15 +22,21 @@ from agent_researcher.tools import CallableTool
 
 
 class FakeResponse:
-    def __init__(self, status_code: int, payload=None, text: str = "") -> None:
+    def __init__(
+        self, status_code: int, payload=None, text: str = "", stream_lines=None
+    ) -> None:
         self.status_code = status_code
         self._payload = payload
         self.text = text
+        self._stream_lines = stream_lines or []
 
     def json(self):
         if self._payload is None:
             raise ValueError("response has no JSON body")
         return self._payload
+
+    def iter_lines(self, decode_unicode=True):
+        yield from self._stream_lines
 
 
 class FakeTransport:
@@ -42,11 +49,29 @@ class FakeTransport:
         self.text = text
         self.requests: list[dict] = []
 
-    def __call__(self, url, headers=None, json=None, timeout=None):
-        self.requests.append({"url": url, "headers": headers, "json": json, "timeout": timeout})
+    def __call__(self, url, headers=None, json=None, timeout=None, stream=False):
+        self.requests.append(
+            {
+                "url": url,
+                "headers": headers,
+                "json": json,
+                "timeout": timeout,
+                "stream": stream,
+            }
+        )
         if self.status >= 400:
             return FakeResponse(self.status, None, self.text)
         content = self.contents.pop(0)
+        if stream:
+            lines: list[str] = []
+            for index in range(0, len(content), 8):
+                chunk = content[index : index + 8]
+                lines.append(
+                    "data: " + json_lib.dumps({"choices": [{"delta": {"content": chunk}}]})
+                )
+                lines.append("")
+            lines.append("data: [DONE]")
+            return FakeResponse(200, None, "", stream_lines=lines)
         return FakeResponse(200, {"choices": [{"message": {"content": content}}]})
 
 
@@ -242,3 +267,44 @@ def test_check_llm_without_a_key_reports_unconfigured(monkeypatch, capsys) -> No
     assert code == 2
     assert payload["ok"] is False
     assert "no API key" in payload["error"]
+
+def test_streaming_planner_emits_token_deltas() -> None:
+    reply = json.dumps(
+        {"type": "tool_call", "name": "research_preview", "arguments": {"topic": "RAG"}}
+    )
+    transport = FakeTransport(reply)
+    tokens: list[str] = []
+    resets: list[bool] = []
+    planner = LLMPlanner(
+        make_client(transport),
+        make_tools(),
+        on_token=tokens.append,
+        on_reset=lambda: resets.append(True),
+    )
+
+    action = planner.decide(FakeState())
+
+    assert action.action_type == "tool_call"
+    assert "".join(tokens) == reply
+    assert resets == []
+    assert transport.requests[0]["stream"] is True
+    assert transport.requests[0]["json"]["stream"] is True
+
+
+def test_streaming_planner_resets_tokens_before_a_repair() -> None:
+    transport = FakeTransport("not json", json.dumps({"type": "final", "content": "fixed"}))
+    tokens: list[str] = []
+    resets: list[bool] = []
+    planner = LLMPlanner(
+        make_client(transport),
+        make_tools(),
+        on_token=tokens.append,
+        on_reset=lambda: resets.append(True),
+    )
+
+    action = planner.decide(FakeState())
+
+    assert action.content == "fixed"
+    assert resets == [True]
+    assert "not json" in "".join(tokens)
+    assert "fixed" in "".join(tokens)

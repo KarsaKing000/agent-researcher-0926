@@ -25,6 +25,12 @@ test("parseAgentEventLine accepts protocol events and ignores noise", () => {
     '{"type":"run.rejected","iterations":2,"reason":"Human rejected tool call"}',
   );
   assert.equal(rejected?.type, "run.rejected");
+  const token = parseAgentEventLine('{"type":"token","iteration":3,"delta":"{\\"type\\":"}');
+  assert.equal(token?.type, "token");
+  const cancelled = parseAgentEventLine(
+    '{"type":"run.cancelled","iterations":2,"reason":"Cancelled by the client"}',
+  );
+  assert.equal(cancelled?.type, "run.cancelled");
   assert.equal(parseAgentEventLine('{"type":"unknown.event"}'), undefined);
   assert.equal(parseAgentEventLine('{"no":"type"}'), undefined);
   assert.equal(parseAgentEventLine("{not json"), undefined);

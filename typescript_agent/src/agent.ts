@@ -33,6 +33,8 @@ export type AgentState = {
 
 export type AgentEvent =
   | { type: "run.started"; task: string; runId?: string }
+  | { type: "token"; iteration: number; delta: string }
+  | { type: "token.reset"; iteration: number }
   | { type: "decision"; iteration: number; action: AgentAction }
   | { type: "tool.started"; iteration: number; name: string }
   | { type: "tool.completed"; iteration: number; name: string; durationMs: number; result: unknown }
@@ -46,6 +48,7 @@ export type AgentEvent =
   | { type: "approval.resolved"; runId: string; tool: string; approved: boolean }
   | { type: "run.completed"; iterations: number; answer: string }
   | { type: "run.rejected"; iterations: number; reason: string }
+  | { type: "run.cancelled"; iterations: number; reason: string }
   | { type: "run.failed"; iterations: number; error: string }
   | { type: "run.max_steps"; iterations: number; answer: string };
 

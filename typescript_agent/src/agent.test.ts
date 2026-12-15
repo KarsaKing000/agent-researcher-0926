@@ -54,6 +54,23 @@ test("Fastify exposes the Python runtime probe", async () => {
   }
 });
 
+test("Fastify rejects unknown runs for reconnect and cancel", async () => {
+  const app = buildServer();
+  try {
+    const events = await app.inject({ method: "GET", url: "/api/agent/run/nope/events" });
+    assert.equal(events.statusCode, 404);
+
+    const cancelled = await app.inject({
+      method: "POST",
+      url: "/api/agent/cancel",
+      payload: { runId: "nope" },
+    });
+    assert.equal(cancelled.statusCode, 404);
+  } finally {
+    await app.close();
+  }
+});
+
 test("Fastify rejects approval for an unknown run", async () => {
   const app = buildServer();
   try {

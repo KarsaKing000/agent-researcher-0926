@@ -330,7 +330,27 @@ def build_agent(
     registry.register_many([StreamingTool(tool, context) for tool in tools])
 
     if mode == "llm":
-        planner: Any = LLMPlanner(ChatCompletionClient(settings), tools)
+
+        def on_token(delta: str) -> None:
+            emit(
+                {
+                    "type": "token",
+                    "iteration": context.get("iteration", 0) + 1,
+                    "delta": delta,
+                }
+            )
+
+        def on_reset() -> None:
+            emit(
+                {
+                    "type": "token.reset",
+                    "iteration": context.get("iteration", 0) + 1,
+                }
+            )
+
+        planner: Any = LLMPlanner(
+            ChatCompletionClient(settings), tools, on_token=on_token, on_reset=on_reset
+        )
         print(
             f"[cli] provider={settings.provider} model={settings.model}",
             file=sys.stderr,

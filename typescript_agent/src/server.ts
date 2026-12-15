@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { randomUUID } from "node:crypto";
 import { PassThrough } from "node:stream";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { TypeScriptAgent, type Planner, type Tool } from "./agent.js";
+import { TypeScriptAgent, type AgentEvent, type Planner, type Tool } from "./agent.js";
 import {
   listPythonTools,
   probePlanner,
@@ -55,13 +55,67 @@ export function createDemoAgent(): TypeScriptAgent {
   return new TypeScriptAgent(new DemoPlanner(), [researchTool]);
 }
 
+const TERMINAL_TYPES = new Set<AgentEvent["type"]>([
+  "run.completed",
+  "run.rejected",
+  "run.cancelled",
+  "run.failed",
+  "run.max_steps",
+]);
+
+type RunEntry = { seq: number; event: AgentEvent };
+type RunListener = (entry: RunEntry) => void;
+
+type RunRecord = {
+  id: string;
+  seq: number;
+  events: RunEntry[];
+  listeners: Set<RunListener>;
+  done: boolean;
+  child?: ChildProcessWithoutNullStreams;
+  lastIteration: number;
+  idleTimer?: NodeJS.Timeout;
+  cleanupTimer?: NodeJS.Timeout;
+};
+
 type StreamBridge = {
   stream: PassThrough;
-  send: (event: unknown) => void;
+  send: (seq: number, event: AgentEvent) => void;
   close: () => void;
 };
 
-function openEventStream(reply: FastifyReply): StreamBridge {
+function openSse(reply: FastifyReply): StreamBridge {
+  const stream = new PassThrough();
+  let connected = true;
+  const heartbeat = setInterval(() => {
+    if (connected) stream.write(": ping\n\n");
+  }, 15_000);
+  heartbeat.unref?.();
+  stream.on("close", () => {
+    connected = false;
+    clearInterval(heartbeat);
+  });
+  reply
+    .header("Content-Type", "text/event-stream; charset=utf-8")
+    .header("Cache-Control", "no-cache, no-transform")
+    .header("Connection", "keep-alive")
+    .header("X-Accel-Buffering", "no");
+  return {
+    stream,
+    send: (seq, event) => {
+      if (connected) stream.write(`id: ${seq}\ndata: ${JSON.stringify(event)}\n\n`);
+    },
+    close: () => {
+      if (connected) stream.end();
+    },
+  };
+}
+
+function openEventStream(reply: FastifyReply): {
+  stream: PassThrough;
+  send: (event: unknown) => void;
+  close: () => void;
+} {
   const stream = new PassThrough();
   let connected = true;
   stream.on("close", () => {
@@ -93,9 +147,105 @@ const runBodySchema = {
   },
 } as const;
 
+const runIdSchema = {
+  type: "object",
+  required: ["runId"],
+  additionalProperties: false,
+  properties: { runId: { type: "string", minLength: 1, maxLength: 80 } },
+} as const;
+
 export function buildServer(agentFactory: AgentFactory = createDemoAgent): FastifyInstance {
   const app = Fastify({ logger: true });
-  const activeRuns = new Map<string, ChildProcessWithoutNullStreams>();
+  const runs = new Map<string, RunRecord>();
+  const idleMs = Number(process.env.AGENT_RUN_IDLE_MS ?? 120_000);
+  const retentionMs = Number(process.env.AGENT_RUN_RETENTION_MS ?? 600_000);
+
+  const scheduleCleanup = (run: RunRecord): void => {
+    if (run.cleanupTimer) clearTimeout(run.cleanupTimer);
+    run.cleanupTimer = setTimeout(() => {
+      if (run.done) runs.delete(run.id);
+    }, retentionMs);
+    run.cleanupTimer.unref?.();
+  };
+
+  const cancelRun = (run: RunRecord, reason: string): void => {
+    if (run.done) return;
+    run.done = true;
+    if (run.idleTimer) clearTimeout(run.idleTimer);
+    const entry: RunEntry = {
+      seq: run.seq + 1,
+      event: { type: "run.cancelled", iterations: run.lastIteration, reason },
+    };
+    run.seq = entry.seq;
+    run.events.push(entry);
+    for (const listener of run.listeners) listener(entry);
+    run.child?.kill();
+    scheduleCleanup(run);
+  };
+
+  const publish = (run: RunRecord, event: AgentEvent): void => {
+    if (run.done) return;
+    if ("iteration" in event && typeof event.iteration === "number") {
+      run.lastIteration = event.iteration;
+    }
+    const entry: RunEntry = { seq: run.seq + 1, event };
+    run.seq = entry.seq;
+    run.events.push(entry);
+    for (const listener of run.listeners) listener(entry);
+    if (TERMINAL_TYPES.has(event.type)) {
+      run.done = true;
+      if (run.idleTimer) clearTimeout(run.idleTimer);
+      scheduleCleanup(run);
+    }
+  };
+
+  /** Replay buffered events after `afterSeq`, then follow live ones. */
+  const attach = (run: RunRecord, reply: FastifyReply, afterSeq: number): StreamBridge => {
+    const bridge = openSse(reply);
+    let closed = false;
+    const detach = (): void => {
+      if (closed) return;
+      closed = true;
+      run.listeners.delete(listener);
+      if (!run.done && run.listeners.size === 0) {
+        if (run.idleTimer) clearTimeout(run.idleTimer);
+        run.idleTimer = setTimeout(() => {
+          if (run.listeners.size === 0 && !run.done) {
+            cancelRun(run, "Client disconnected");
+          }
+        }, idleMs);
+        run.idleTimer.unref?.();
+      }
+    };
+    const listener: RunListener = (entry) => {
+      bridge.send(entry.seq, entry.event);
+      if (TERMINAL_TYPES.has(entry.event.type)) {
+        bridge.close();
+        detach();
+      }
+    };
+
+    // Replay everything the client has not seen yet. This is what a reconnect
+    // with Last-Event-ID / ?after= relies on.
+    const replay = run.events.filter((entry) => entry.seq > afterSeq);
+    for (const entry of replay) {
+      bridge.send(entry.seq, entry.event);
+      if (TERMINAL_TYPES.has(entry.event.type)) {
+        bridge.close();
+        detach();
+        return bridge;
+      }
+    }
+    if (run.done) {
+      bridge.close();
+      detach();
+      return bridge;
+    }
+    if (run.idleTimer) clearTimeout(run.idleTimer);
+    run.listeners.add(listener);
+    bridge.stream.once("close", detach);
+    return bridge;
+  };
 
   app.get("/health", async () => ({ status: "ok" }));
 
@@ -127,6 +277,7 @@ export function buildServer(agentFactory: AgentFactory = createDemoAgent): Fasti
       const task = request.body.task.trim();
       if (!task) return reply.code(400).send({ error: "task must not be blank" });
 
+      // The in-process TypeScript demo keeps the original single-stream shape.
       const bridge = openEventStream(reply);
       void agentFactory()
         .run(task, { onEvent: bridge.send })
@@ -147,9 +298,10 @@ export function buildServer(agentFactory: AgentFactory = createDemoAgent): Fasti
     },
   );
 
-  // The Python runtime owns the Agent loop; this route relays its events over SSE.
-  // A tool that needs approval pauses the child process on stdin until
-  // POST /api/agent/approve sends "approve" or "reject".
+  // The Python runtime owns the Agent loop. This route starts a run, streams
+  // numbered events (id:) and keeps a buffer so a reconnect can replay what was
+  // missed. The run survives a client disconnect for `idleMs` and can be
+  // cancelled explicitly.
   app.post<{ Body: { task: string; maxSteps?: number } }>(
     "/api/agent/run",
     { schema: { body: runBodySchema } },
@@ -158,26 +310,26 @@ export function buildServer(agentFactory: AgentFactory = createDemoAgent): Fasti
       if (!task) return reply.code(400).send({ error: "task must not be blank" });
 
       const runId = randomUUID();
-      const bridge = openEventStream(reply);
-      bridge.stream.once("close", () => {
-        const child = activeRuns.get(runId);
-        if (child) {
-          activeRuns.delete(runId);
-          child.kill();
-        }
-      });
+      const run: RunRecord = {
+        id: runId,
+        seq: 0,
+        events: [],
+        listeners: new Set(),
+        done: false,
+        lastIteration: 0,
+      };
+      runs.set(runId, run);
+      reply.header("X-Run-Id", runId);
+      const bridge = attach(run, reply, 0);
 
       void runPythonAgent({
         task,
         maxSteps: request.body.maxSteps,
         runId,
         interactive: true,
-        onEvent: bridge.send,
+        onEvent: (event) => publish(run, event),
         onChild: (child) => {
-          activeRuns.set(runId, child);
-          child.once("close", () => {
-            if (activeRuns.get(runId) === child) activeRuns.delete(runId);
-          });
+          run.child = child;
         },
       })
         .then((result) => {
@@ -185,18 +337,53 @@ export function buildServer(agentFactory: AgentFactory = createDemoAgent): Fasti
             { exitCode: result.exitCode, failed: result.failed },
             "python agent run ended",
           );
-          bridge.close();
+          if (!run.done) {
+            publish(run, {
+              type: "run.failed",
+              iterations: run.lastIteration,
+              error: result.failed
+                ? "Python agent failed"
+                : "Python agent finished without a terminal event",
+            });
+          }
         })
         .catch((error: unknown) => {
-          bridge.send({
+          publish(run, {
             type: "run.failed",
-            iterations: 0,
+            iterations: run.lastIteration,
             error: error instanceof Error ? error.message : String(error),
           });
-          bridge.close();
         });
 
       return reply.send(bridge.stream);
+    },
+  );
+
+  // Reconnect endpoint: replay buffered events after ?after= (or Last-Event-ID)
+  // and continue with live events; works for a finished run too.
+  app.get<{ Params: { runId: string }; Querystring: { after?: string } }>(
+    "/api/agent/run/:runId/events",
+    async (request, reply) => {
+      const run = runs.get(request.params.runId);
+      if (!run) return reply.code(404).send({ error: "unknown run" });
+      const headerId = request.headers["last-event-id"];
+      const raw = request.query.after ?? (typeof headerId === "string" ? headerId : "0");
+      const afterSeq = Number.isFinite(Number(raw)) ? Math.max(0, Number(raw)) : 0;
+      reply.header("X-Run-Id", run.id);
+      const bridge = attach(run, reply, afterSeq);
+      return reply.send(bridge.stream);
+    },
+  );
+
+  app.post<{ Body: { runId: string } }>(
+    "/api/agent/cancel",
+    { schema: { body: runIdSchema } },
+    async (request, reply) => {
+      const run = runs.get(request.body.runId);
+      if (!run) return reply.code(404).send({ error: "unknown run" });
+      if (run.done) return { ok: true, alreadyFinished: true };
+      cancelRun(run, "Cancelled by the client");
+      return { ok: true };
     },
   );
 
@@ -216,8 +403,9 @@ export function buildServer(agentFactory: AgentFactory = createDemoAgent): Fasti
       },
     },
     async (request, reply) => {
-      const child = activeRuns.get(request.body.runId);
-      if (!child || child.exitCode !== null) {
+      const run = runs.get(request.body.runId);
+      const child = run?.child;
+      if (!run || !child || run.done || child.exitCode !== null) {
         return reply.code(404).send({ error: "unknown or already finished run" });
       }
       child.stdin?.write(`${request.body.approved ? "approve" : "reject"}\n`);

@@ -52,6 +52,22 @@ class FakeProvider(http.server.BaseHTTPRequestHandler):
             {"auth": self.headers.get("authorization", ""), "body": body}
         )
         reply = self.__class__.replies.pop(0) if self.__class__.replies else REPLIES[-1]
+        if body.get("stream"):
+            chunks = [reply[i : i + 16] for i in range(0, len(reply), 16)]
+            frames = [
+                "data: "
+                + json.dumps({"choices": [{"delta": {"content": chunk}}]})
+                + "\n\n"
+                for chunk in chunks
+            ]
+            frames.append("data: [DONE]\n\n")
+            payload = "".join(frames).encode("utf-8")
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         payload = json.dumps({"choices": [{"message": {"content": reply}}]}).encode("utf-8")
         self.send_response(200)
         self.send_header("content-type", "application/json")
@@ -114,8 +130,9 @@ def test_cli_is_driven_by_an_openai_compatible_provider(tmp_path) -> None:
     assert result.returncode == 0, result.stderr
     events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
     kinds = [event["type"] for event in events]
+    non_token = [kind for kind in kinds if kind != "token"]
 
-    assert kinds == [
+    assert non_token == [
         "run.started",
         "decision",
         "tool.started",
@@ -126,12 +143,21 @@ def test_cli_is_driven_by_an_openai_compatible_provider(tmp_path) -> None:
         "decision",
         "run.completed",
     ]
+    # The provider is asked with stream=true and its deltas are emitted as token events.
+    tokens = [event for event in events if event["type"] == "token"]
+    assert tokens, "expected streamed token events"
+    assert all(event["iteration"] >= 1 for event in tokens)
+    rebuilt = "".join(event["delta"] for event in tokens)
+    assert "research_preview" in rebuilt and "Model answer" in rebuilt
+
+    non_token_events = [event for event in events if event["type"] != "token"]
     # Decisions come from the provider, not from the deterministic planner.
-    assert events[1]["action"]["name"] == "research_preview"
-    assert events[4]["action"]["name"] == "readiness_check"
-    assert events[8]["answer"] == "Model answer: outline plus checklist."
-    # And the provider really received three authenticated chat requests.
+    assert non_token_events[1]["action"]["name"] == "research_preview"
+    assert non_token_events[4]["action"]["name"] == "readiness_check"
+    assert non_token_events[8]["answer"] == "Model answer: outline plus checklist."
+    # And the provider really received three authenticated streaming chat requests.
     assert len(FakeProvider.requests) == 3
     assert FakeProvider.requests[0]["auth"] == "Bearer sk-contract-test"
     assert FakeProvider.requests[0]["body"]["model"] == "contract-model"
     assert FakeProvider.requests[0]["body"]["response_format"] == {"type": "json_object"}
+    assert FakeProvider.requests[0]["body"]["stream"] is True

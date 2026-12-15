@@ -31,6 +31,8 @@ export type PythonRuntimeInfo = {
 
 const EVENT_TYPES = new Set<AgentEvent["type"]>([
   "run.started",
+  "token",
+  "token.reset",
   "decision",
   "tool.started",
   "tool.completed",
@@ -38,6 +40,7 @@ const EVENT_TYPES = new Set<AgentEvent["type"]>([
   "approval.resolved",
   "run.completed",
   "run.rejected",
+  "run.cancelled",
   "run.failed",
   "run.max_steps",
 ]);
@@ -45,6 +48,7 @@ const EVENT_TYPES = new Set<AgentEvent["type"]>([
 const TERMINAL_TYPES = new Set<AgentEvent["type"]>([
   "run.completed",
   "run.rejected",
+  "run.cancelled",
   "run.failed",
   "run.max_steps",
 ]);
