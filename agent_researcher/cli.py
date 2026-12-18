@@ -24,7 +24,7 @@ contract, the security policy and the trace can be exercised without provider
 credentials. A hosted planner only has to replace ``build_agent``'s LLM.
 
 Usage:
-    python -m agent_researcher.cli --task "prepare for a backend interview"
+    python -m agent_researcher.cli --task "How do I replace a lost campus card?"
     python -m agent_researcher.cli --task "..." --max-steps 4
     python -m agent_researcher.cli --describe
 """
@@ -66,38 +66,49 @@ KNOWLEDGE_NAMESPACE = "default"
 SEED_DOCUMENTS = (
     KnowledgeDocument(
         text=(
-            "Interview preparation starts with the role scope: confirm the team, "
-            "the stack and the interview format with the recruiter."
+            "To replace a lost campus card, first freeze it in the self-service "
+            "portal or at the card center, then bring your student ID to the card "
+            "center; the replacement card is usually ready within two working days."
         ),
-        source="guide/role-scope",
+        source="guide/campus-card",
     ),
     KnowledgeDocument(
         text=(
-            "Use STAR to structure behavioural answers: Situation, Task, Action, "
-            "Result, and keep one measurable result per story."
+            "Report a dorm facility fault through the logistics mini-program: pick "
+            "the building and room, describe the problem and attach a photo. "
+            "Non-urgent repairs are handled within two working days; for water or "
+            "electricity leaks call the duty phone immediately."
         ),
-        source="guide/star",
+        source="guide/dorm-repair",
     ),
     KnowledgeDocument(
         text=(
-            "Backend interviews often cover HTTP status codes, caching, rate "
-            "limiting, database indexes and transactions; prepare one concrete "
-            "example for each."
+            "Scholarship applications open in the first month of each semester: "
+            "submit the application form, transcript and award certificates to your "
+            "counsellor, then wait for the school review and public notice."
         ),
-        source="guide/backend",
+        source="guide/scholarship",
+    ),
+    KnowledgeDocument(
+        text=(
+            "Transcripts and enrollment certificates can be printed at the student "
+            "service center self-service machines or ordered online and collected "
+            "within one working day."
+        ),
+        source="guide/transcripts",
     ),
 )
 
 FINDINGS = (
-    "Clarify the target company, role, and interview focus.",
-    "Check company and role claims against current independent sources.",
-    "Keep source links beside notes for later review.",
+    "Find the campus guide that matches the question.",
+    "List the steps and documents the guide requires.",
+    "Keep the source document ID beside the answer.",
 )
 
 CHECKLIST = (
-    "Confirm the role scope and the team's stack with the recruiter.",
-    "Map each outline finding to one verified source.",
-    "Prepare two concrete stories per finding.",
+    "Confirm the answer matches the retrieved guide.",
+    "Name the office or portal the user needs.",
+    "Keep the source document ID with the answer.",
 )
 
 
@@ -108,15 +119,15 @@ def emit(event: dict[str, Any]) -> None:
 
 
 def research_preview(topic: str) -> dict[str, Any]:
-    """Deterministic first tool: build a starter outline for the topic."""
+    """Deterministic first tool: build a starter answer outline for the question."""
     return {
-        "summary": f"A starter preparation outline for {topic}.",
+        "summary": f"A starter answer outline for {topic}.",
         "findings": list(FINDINGS),
     }
 
 
 def readiness_check(topic: str, findings: list[str] | None = None) -> dict[str, Any]:
-    """Deterministic second tool: turn the outline into a readiness checklist."""
+    """Deterministic second tool: turn the outline into an answer checklist."""
     evidence = list(findings or [])
     return {
         "topic": topic,
@@ -168,7 +179,7 @@ class OutlinePlanner:
 
         if len(results) == 2:
             findings = results[0].get("findings", []) if isinstance(results[0], dict) else []
-            note = f"Interview preparation notes for {state.task}: " + " ".join(findings)
+            note = f"Campus service note for {state.task}: " + " ".join(findings)
             return AgentAction(
                 "tool_call",
                 "knowledge_store",
@@ -263,7 +274,7 @@ def demo_tools(
     tools: list[Tool] = [
         CallableTool(
             "research_preview",
-            "Build a deterministic starter outline for an interview topic.",
+            "Build a deterministic starter answer outline for a task.",
             {
                 "type": "object",
                 "properties": {"topic": {"type": "string"}},
@@ -274,7 +285,7 @@ def demo_tools(
         ),
         CallableTool(
             "readiness_check",
-            "Turn an outline into a preparation checklist with evidence counts.",
+            "Turn an outline into an answer checklist with evidence counts.",
             {
                 "type": "object",
                 "properties": {

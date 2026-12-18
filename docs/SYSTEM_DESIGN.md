@@ -21,22 +21,22 @@ flowchart LR
 
 ## Product scenario
 
-The runtime is the reusable part; the built-in example task is interview
-preparation. A candidate enters a company, role, or technical topic and follows
-the run in the web workspace. The Python runtime provides separate building
-blocks for reading a supplied page and searching previously stored notes.
+The runtime is the reusable part; the built-in example task is a campus service
+knowledge base. A student asks how to replace a campus card, report a dorm
+fault or apply for a scholarship, and follows the run in the web workspace.
+The Python runtime provides separate building blocks for reading a supplied
+page and searching previously stored notes.
 
 The TypeScript web demo currently uses a deterministic planner and a local
 preview tool. Its outline is generic: the default API does not browse for
-current company information, call a hosted model, or invoke the Python RAG
-runtime.
+current campus policy, call a hosted model, or invoke the Python RAG runtime.
 
 ## Request flow
 
 1. The browser sends the task topic to Fastify and reads Server-Sent Events.
 2. The agent asks its planner for an action.
 3. The demo registry resolves and executes the local preview tool.
-4. The planner returns a preparation outline.
+4. The planner returns an answer outline.
 5. The API streams completion or failure events and the UI renders the run.
 
 ## Runtime decision

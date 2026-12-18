@@ -6,9 +6,10 @@ A small, self-built Agent runtime with a browser console. The Python runtime
 owns the bounded loop, tool policy, approval state and a numbered event
 protocol; the console starts it as a child process, renders every step and
 sends the human's approve/reject decision back to the paused process. An
-interview-preparation workflow ships as the built-in example task: a candidate
-submits a topic and receives a starter outline, a readiness checklist and local
-source identifiers.
+campus service knowledge base ships as the built-in example task: a student
+asks about a lost campus card or a dorm repair, and receives an answer outline,
+a readiness checklist and local source identifiers; a new note is written only
+after approval.
 
 Two runtimes ship in one repository and are wired together:
 
@@ -18,7 +19,7 @@ Two runtimes ship in one repository and are wired together:
   child process, relays every event to the browser over Server-Sent Events, and
   forwards the browser's approve/reject decision back to the paused process.
 
-The example task exercises all of it: a deterministic planner asks for an
+The example task exercises all of it: a deterministic planner asks for an answer
 outline, searches the local SQLite-backed knowledge base (overlapping chunks,
 BM25 + hashing-vector hybrid retrieval) **before** writing anything, then stores
 a note through a tool that **requires human approval**, builds a readiness
@@ -28,8 +29,8 @@ notes approved in earlier runs), so the run does not retrieve its own write.
 
 ## What is custom here
 
-The project is about the runtime, not the prompt; interview preparation is only
-the sample task. It implements a small Agent
+The project is about the runtime, not the prompt; the campus knowledge base is
+only the sample task. It implements a small Agent
 loop with explicit state and step limits, a tool registry with policy and
 argument validation, an approval gate that pauses the live process across three
 layers (React, Fastify, Python), a local retrieval pipeline, and a numbered
@@ -121,14 +122,14 @@ as an SSE `data:` frame. A real run is reproduced below with the long tool
 payloads trimmed (the approval line is answered with `approve` on stdin):
 
 ```text
-$ python -m agent_researcher.cli --task "prepare for a platform engineer interview" --interactive
-{"type":"run.started","runId":"…","task":"prepare for a platform engineer interview"}
-{"type":"decision","iteration":1,"action":{"type":"tool_call","name":"research_preview","arguments":{"topic":"prepare for a platform engineer interview"}}}
+$ python -m agent_researcher.cli --task "How do I replace a lost campus card?" --interactive
+{"type":"run.started","runId":"…","task":"How do I replace a lost campus card?"}
+{"type":"decision","iteration":1,"action":{"type":"tool_call","name":"research_preview","arguments":{"topic":"How do I replace a lost campus card?"}}}
 {"type":"tool.started","iteration":1,"name":"research_preview"}
 {"type":"tool.completed","iteration":1,"name":"research_preview","durationMs":0.005,"result":{"summary":"…","findings":["…"]}}
-{"type":"decision","iteration":2,"action":{"type":"tool_call","name":"knowledge_search","arguments":{"query":"prepare for a platform engineer interview","top_k":3}}}
+{"type":"decision","iteration":2,"action":{"type":"tool_call","name":"knowledge_search","arguments":{"query":"How do I replace a lost campus card?","top_k":3}}}
 {"type":"tool.started","iteration":2,"name":"knowledge_search"}
-{"type":"tool.completed","iteration":2,"name":"knowledge_search","durationMs":1.0,"result":{"results":[{"source":"guide/backend","lexical_score":2.19,"vector_score":0.19,…}]}}
+{"type":"tool.completed","iteration":2,"name":"knowledge_search","durationMs":1.0,"result":{"results":[{"source":"guide/campus-card","lexical_score":2.19,"vector_score":0.19,…}]}}
 {"type":"decision","iteration":3,"action":{"type":"tool_call","name":"knowledge_store","arguments":{"text":"…","source":"agent-researcher"}}}
 {"type":"approval.required","runId":"…","iteration":3,"tool":"knowledge_store","arguments":{"text":"…"}}
 approve
@@ -138,7 +139,7 @@ approve
 {"type":"decision","iteration":4,"action":{"type":"tool_call","name":"readiness_check","arguments":{…}}}
 {"type":"tool.started","iteration":4,"name":"readiness_check"}
 {"type":"tool.completed","iteration":4,"name":"readiness_check","durationMs":0.004,"result":{"evidence_items":3,"ready":true,…}}
-{"type":"decision","iteration":5,"action":{"type":"final","content":"…Retrieved from the local knowledge base (local IDs, not web links):\n- guide/backend: …"}}
+{"type":"decision","iteration":5,"action":{"type":"final","content":"…Retrieved from the local knowledge base (local IDs, not web links):\n- guide/campus-card: …"}}
 {"type":"run.completed","iterations":5,"answer":"…"}
 ```
 
@@ -149,7 +150,7 @@ Python side (a virtualenv with `requirements.txt` is enough):
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m agent_researcher.cli --task "prepare for a backend interview" --interactive
+.\.venv\Scripts\python.exe -m agent_researcher.cli --task "How do I replace a lost campus card?" --interactive
 ```
 
 The CLI asks for approval on stdin when it reaches `knowledge_store`; type
@@ -214,7 +215,7 @@ default). No code change is required:
 ```powershell
 Copy-Item .env.example .env      # then fill AGENT_LLM_API_KEY
 .\.venv\Scripts\python.exe -m agent_researcher.cli --check-llm
-.\.venv\Scripts\python.exe -m agent_researcher.cli --task "prepare for a backend interview"
+.\.venv\Scripts\python.exe -m agent_researcher.cli --task "How do I replace a lost campus card?"
 ```
 
 `--check-llm` reports provider, model and latency without printing the key,
@@ -241,10 +242,10 @@ contract, the tool policy, RAG retrieval and the approval gate can be exercised
 without provider credentials. A hosted planner ships behind the configuration
 above, but it is not configured by default.
 
-- **No live web search.** The run does not search the internet or fetch company
+- **No live web search.** The run does not search the internet or fetch campus
   pages; the page-fetching module stays available as a separate runtime
-  component. Answers are a structured preparation outline, not verified
-  company-specific research.
+  component. Answers are a structured outline from local notes, not verified
+  campus-office policy.
 - **Deterministic workflow by default.** The built-in planner calls a fixed
   sequence of five tools; it is not an autonomous researcher. The hosted
   planner picks between the same tools and validates its choice, but the
@@ -253,8 +254,8 @@ above, but it is not configured by default.
   (Python) live in memory; a server or container restart ends running runs
   and does not resume them from a checkpoint.
 - **Small local knowledge base.** Retrieval reads a local SQLite store seeded
-  with a few guide notes, plus notes a human approved in earlier runs.
-- **Sources are local identifiers.** `guide/backend` and similar values are
+  with a few campus service notes, plus notes a human approved in earlier runs.
+- **Sources are local identifiers.** `guide/campus-card` and similar values are
   document IDs in that store, not URLs.
 - **Search before write.** The default flow queries the store before writing,
   so the answer does not cite the note the same run just stored. Retrieval

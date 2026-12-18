@@ -2,11 +2,11 @@
 
 This folder contains the Node.js API, a provider-independent Agent SDK, and a
 React console for the Agent runtime. The console accepts a task topic, displays
-run events over Server-Sent Events (SSE) and ships an interview-preparation
+run events over Server-Sent Events (SSE) and ships a campus knowledge-base
 example task.
 
 The default planner and preview tool are deterministic local stubs. They
-return a generic preparation outline without searching the web, calling a
+return a generic answer outline without searching the web, calling a
 hosted model, or reading the separate Python knowledge store. See the root
 README for the full prototype scope.
 

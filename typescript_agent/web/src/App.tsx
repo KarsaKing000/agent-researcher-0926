@@ -373,12 +373,12 @@ export function App() {
                   : " — set AGENT_LLM_API_KEY to drive the same loop with a hosted model"}
               </p>
             )}
-            <label htmlFor="research-topic">Task topic</label>
+            <label htmlFor="research-topic">Question or task</label>
             <textarea
               id="research-topic"
               rows={5}
               maxLength={500}
-              placeholder="For example: prepare for a backend engineer interview at Example Co."
+              placeholder="For example: How do I replace a lost campus card?"
               value={task}
               onChange={(change) => setTask(change.target.value)}
               disabled={running}
