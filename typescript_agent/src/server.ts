@@ -30,7 +30,7 @@ export type AgentFactory = () => TypeScriptAgent;
 
 const researchTool: Tool = {
   name: "research_preview",
-  description: "Create a deterministic starter outline for an interview research topic.",
+  description: "Create a deterministic starter outline for the built-in interview-preparation example task.",
   inputSchema: {
     type: "object",
     properties: { topic: { type: "string", description: "Company, role, or interview topic" } },

@@ -1,10 +1,14 @@
-# Interview Research Copilot
+# Agent Runtime: bounded loop, tool approval, event replay
 
 [![CI](https://github.com/KarsaKing000/agent-researcher-0926/actions/workflows/ci.yml/badge.svg)](https://github.com/KarsaKing000/agent-researcher-0926/actions/workflows/ci.yml)
 
-A prototype for helping job seekers organize company- and role-focused
-interview preparation. A candidate submits a topic, follows the Agent run step
-by step, and reviews a starter preparation outline with a readiness checklist.
+A small, self-built Agent runtime with a browser console. The Python runtime
+owns the bounded loop, tool policy, approval state and a numbered event
+protocol; the console starts it as a child process, renders every step and
+sends the human's approve/reject decision back to the paused process. An
+interview-preparation workflow ships as the built-in example task: a candidate
+submits a topic and receives a starter outline, a readiness checklist and local
+source identifiers.
 
 Two runtimes ship in one repository and are wired together:
 
@@ -14,7 +18,7 @@ Two runtimes ship in one repository and are wired together:
   child process, relays every event to the browser over Server-Sent Events, and
   forwards the browser's approve/reject decision back to the paused process.
 
-The default run exercises all of it: a deterministic planner asks for an
+The example task exercises all of it: a deterministic planner asks for an
 outline, searches the local SQLite-backed knowledge base (overlapping chunks,
 BM25 + hashing-vector hybrid retrieval) **before** writing anything, then stores
 a note through a tool that **requires human approval**, builds a readiness
@@ -24,7 +28,8 @@ notes approved in earlier runs), so the run does not retrieve its own write.
 
 ## What is custom here
 
-The project is about the runtime, not the prompt. It implements a small Agent
+The project is about the runtime, not the prompt; interview preparation is only
+the sample task. It implements a small Agent
 loop with explicit state and step limits, a tool registry with policy and
 argument validation, an approval gate that pauses the live process across three
 layers (React, Fastify, Python), a local retrieval pipeline, and a numbered

@@ -314,9 +314,9 @@ export function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="Interview Research Copilot home">
-          <span className="brand-mark" aria-hidden="true">IR</span>
-          <span>Interview Research Copilot</span>
+        <a className="brand" href="/" aria-label="Agent Runtime Console home">
+          <span className="brand-mark" aria-hidden="true">AR</span>
+          <span>Agent Runtime Console</span>
         </a>
         <div className="service-state" aria-live="polite">
           <span className={`service-dot ${apiOnline ? "online" : "offline"}`} />
@@ -327,14 +327,14 @@ export function App() {
       <main>
         <section className="workspace-heading">
           <div>
-            <p className="eyebrow">INTERVIEW PREPARATION</p>
-            <h1>Interview Research Copilot</h1>
-            <p className="subheading">Build a preparation outline and follow the Agent run.</p>
+            <p className="eyebrow">AGENT RUNTIME</p>
+            <h1>Agent Runtime Console</h1>
+            <p className="subheading">Run the Agent loop, approve sensitive tools and follow every event.</p>
           </div>
           <div className="tool-count"><span>{tools.length}</span> tools available</div>
         </section>
 
-        <section className="workspace-grid" aria-label="Research workspace">
+        <section className="workspace-grid" aria-label="Agent runtime workspace">
           <form className="task-panel" onSubmit={startResearch}>
             <div className="runtime-switch" role="group" aria-label="Agent runtime">
               {runtimes.map((option) => {
@@ -373,7 +373,7 @@ export function App() {
                   : " — set AGENT_LLM_API_KEY to drive the same loop with a hosted model"}
               </p>
             )}
-            <label htmlFor="research-topic">Company, role, or interview topic</label>
+            <label htmlFor="research-topic">Task topic</label>
             <textarea
               id="research-topic"
               rows={5}
@@ -386,7 +386,7 @@ export function App() {
             <div className="form-footer">
               <span>{task.length}/500</span>
               <button className="run-button" type="submit" disabled={!task.trim() || running || !apiOnline}>
-                {running ? "Preparing..." : "Build preparation outline"}
+                {running ? "Running..." : "Run Agent task"}
               </button>
             </div>
           </form>
@@ -487,7 +487,7 @@ export function App() {
                     ? "Run rejected"
                     : outcome === "cancelled"
                       ? "Run cancelled"
-                      : "Preparation outline"}
+                      : "Task result"}
               </h2>
             </div>
             <pre>{error ?? answer}</pre>

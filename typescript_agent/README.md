@@ -1,9 +1,9 @@
-# Interview Research Copilot: TypeScript Demo
+# Agent Runtime Console: TypeScript Demo
 
 This folder contains the Node.js API, a provider-independent Agent SDK, and a
-React interface for a job-seeker interview-research workflow. The UI accepts a
-company, role, or topic and displays the run events over Server-Sent Events
-(SSE).
+React console for the Agent runtime. The console accepts a task topic, displays
+run events over Server-Sent Events (SSE) and ships an interview-preparation
+example task.
 
 The default planner and preview tool are deterministic local stubs. They
 return a generic preparation outline without searching the web, calling a

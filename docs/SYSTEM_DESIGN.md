@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-    Browser[Job seeker: React + Vite UI] -->|SSE /api/research| API[Interview Research API]
+    Browser[Operator: React + Vite UI] -->|SSE /api/research| API[Agent Runtime API]
     API --> Agent[TypeScript demo runtime]
     Agent --> Planner[Deterministic demo planner]
     Agent --> Registry[Demo tool registry]
@@ -21,10 +21,10 @@ flowchart LR
 
 ## Product scenario
 
-The product framing is an interview-preparation research desk. A candidate
-enters a company, role, or technical topic and follows the preparation run in
-the web workspace. The Python runtime provides separate building blocks for
-reading a supplied page and searching previously stored notes.
+The runtime is the reusable part; the built-in example task is interview
+preparation. A candidate enters a company, role, or technical topic and follows
+the run in the web workspace. The Python runtime provides separate building
+blocks for reading a supplied page and searching previously stored notes.
 
 The TypeScript web demo currently uses a deterministic planner and a local
 preview tool. Its outline is generic: the default API does not browse for
@@ -33,8 +33,7 @@ runtime.
 
 ## Request flow
 
-1. The browser sends an interview-preparation topic to Fastify and reads
-   Server-Sent Events.
+1. The browser sends the task topic to Fastify and reads Server-Sent Events.
 2. The agent asks its planner for an action.
 3. The demo registry resolves and executes the local preview tool.
 4. The planner returns a preparation outline.
@@ -42,7 +41,7 @@ runtime.
 
 ## Runtime decision
 
-The custom Python runtime remains the reusable research core because it has no
+The custom Python runtime remains the reusable runtime core because it has no
 new dependency, already owns security and approval behavior, and is easy to
 debug locally. The optional `agent_researcher.langgraph_runtime` module wraps
 that loop in one `StateGraph` node. This creates a migration boundary for
