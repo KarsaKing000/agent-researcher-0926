@@ -24,7 +24,7 @@ contract, the security policy and the trace can be exercised without provider
 credentials. A hosted planner only has to replace ``build_agent``'s LLM.
 
 Usage:
-    python -m agent_researcher.cli --task "How do I replace a lost campus card?"
+    python -m agent_researcher.cli --task "How do I request VPN access?"
     python -m agent_researcher.cli --task "..." --max-steps 4
     python -m agent_researcher.cli --describe
 """
@@ -66,48 +66,47 @@ KNOWLEDGE_NAMESPACE = "default"
 SEED_DOCUMENTS = (
     KnowledgeDocument(
         text=(
-            "To replace a lost campus card, first freeze it in the self-service "
-            "portal or at the card center, then bring your student ID to the card "
-            "center; the replacement card is usually ready within two working days."
+            "To request VPN access, submit an access request in the IT service portal "
+            "with the manager's approval; the IT desk usually enables it within one "
+            "working day."
         ),
-        source="guide/campus-card",
+        source="guide/vpn-access",
     ),
     KnowledgeDocument(
         text=(
-            "Report a dorm facility fault through the logistics mini-program: pick "
-            "the building and room, describe the problem and attach a photo. "
-            "Non-urgent repairs are handled within two working days; for water or "
-            "electricity leaks call the duty phone immediately."
+            "To reset an email password, use the self-service reset portal. If the "
+            "registered phone is no longer available, bring your employee ID to the "
+            "IT service desk for a manual reset."
         ),
-        source="guide/dorm-repair",
+        source="guide/password-reset",
     ),
     KnowledgeDocument(
         text=(
-            "Scholarship applications open in the first month of each semester: "
-            "submit the application form, transcript and award certificates to your "
-            "counsellor, then wait for the school review and public notice."
+            "New laptops and hardware are requested through the asset portal; include "
+            "the manager's approval and the business reason. Standard laptops are "
+            "delivered within three to five working days."
         ),
-        source="guide/scholarship",
+        source="guide/laptop-request",
     ),
     KnowledgeDocument(
         text=(
-            "Transcripts and enrollment certificates can be printed at the student "
-            "service center self-service machines or ordered online and collected "
-            "within one working day."
+            "Office Wi-Fi uses the corporate account; guests can ask reception for "
+            "temporary access. For a faulty network port, open an IT ticket with the "
+            "desk and room number."
         ),
-        source="guide/transcripts",
+        source="guide/office-network",
     ),
 )
 
 FINDINGS = (
-    "Find the campus guide that matches the question.",
-    "List the steps and documents the guide requires.",
+    "Find the IT guide that matches the question.",
+    "List the steps and approvals the guide requires.",
     "Keep the source document ID beside the answer.",
 )
 
 CHECKLIST = (
-    "Confirm the answer matches the retrieved guide.",
-    "Name the office or portal the user needs.",
+    "Confirm the answer matches the retrieved IT guide.",
+    "Name the portal or team the employee needs.",
     "Keep the source document ID with the answer.",
 )
 
@@ -179,7 +178,7 @@ class OutlinePlanner:
 
         if len(results) == 2:
             findings = results[0].get("findings", []) if isinstance(results[0], dict) else []
-            note = f"Campus service note for {state.task}: " + " ".join(findings)
+            note = f"IT service note for {state.task}: " + " ".join(findings)
             return AgentAction(
                 "tool_call",
                 "knowledge_store",

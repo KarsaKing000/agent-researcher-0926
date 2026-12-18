@@ -2,7 +2,7 @@
 
 This folder contains the Node.js API, a provider-independent Agent SDK, and a
 React console for the Agent runtime. The console accepts a task topic, displays
-run events over Server-Sent Events (SSE) and ships a campus knowledge-base
+run events over Server-Sent Events (SSE) and ships an IT helpdesk knowledge-base
 example task.
 
 The default planner and preview tool are deterministic local stubs. They

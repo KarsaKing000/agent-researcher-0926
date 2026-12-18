@@ -6,10 +6,10 @@ A small, self-built Agent runtime with a browser console. The Python runtime
 owns the bounded loop, tool policy, approval state and a numbered event
 protocol; the console starts it as a child process, renders every step and
 sends the human's approve/reject decision back to the paused process. An
-campus service knowledge base ships as the built-in example task: a student
-asks about a lost campus card or a dorm repair, and receives an answer outline,
-a readiness checklist and local source identifiers; a new note is written only
-after approval.
+internal IT service desk knowledge base ships as the built-in example task: an
+employee asks how to request VPN access or reset a password, and receives an
+answer outline, a readiness checklist and local source identifiers; a new note
+is written only after approval.
 
 Two runtimes ship in one repository and are wired together:
 
@@ -29,8 +29,8 @@ notes approved in earlier runs), so the run does not retrieve its own write.
 
 ## What is custom here
 
-The project is about the runtime, not the prompt; the campus knowledge base is
-only the sample task. It implements a small Agent
+The project is about the runtime, not the prompt; the IT knowledge base is only
+the sample task. It implements a small Agent
 loop with explicit state and step limits, a tool registry with policy and
 argument validation, an approval gate that pauses the live process across three
 layers (React, Fastify, Python), a local retrieval pipeline, and a numbered
@@ -122,14 +122,14 @@ as an SSE `data:` frame. A real run is reproduced below with the long tool
 payloads trimmed (the approval line is answered with `approve` on stdin):
 
 ```text
-$ python -m agent_researcher.cli --task "How do I replace a lost campus card?" --interactive
-{"type":"run.started","runId":"…","task":"How do I replace a lost campus card?"}
-{"type":"decision","iteration":1,"action":{"type":"tool_call","name":"research_preview","arguments":{"topic":"How do I replace a lost campus card?"}}}
+$ python -m agent_researcher.cli --task "How do I request VPN access?" --interactive
+{"type":"run.started","runId":"…","task":"How do I request VPN access?"}
+{"type":"decision","iteration":1,"action":{"type":"tool_call","name":"research_preview","arguments":{"topic":"How do I request VPN access?"}}}
 {"type":"tool.started","iteration":1,"name":"research_preview"}
 {"type":"tool.completed","iteration":1,"name":"research_preview","durationMs":0.005,"result":{"summary":"…","findings":["…"]}}
-{"type":"decision","iteration":2,"action":{"type":"tool_call","name":"knowledge_search","arguments":{"query":"How do I replace a lost campus card?","top_k":3}}}
+{"type":"decision","iteration":2,"action":{"type":"tool_call","name":"knowledge_search","arguments":{"query":"How do I request VPN access?","top_k":3}}}
 {"type":"tool.started","iteration":2,"name":"knowledge_search"}
-{"type":"tool.completed","iteration":2,"name":"knowledge_search","durationMs":1.0,"result":{"results":[{"source":"guide/campus-card","lexical_score":2.19,"vector_score":0.19,…}]}}
+{"type":"tool.completed","iteration":2,"name":"knowledge_search","durationMs":1.0,"result":{"results":[{"source":"guide/vpn-access","lexical_score":2.19,"vector_score":0.19,…}]}}
 {"type":"decision","iteration":3,"action":{"type":"tool_call","name":"knowledge_store","arguments":{"text":"…","source":"agent-researcher"}}}
 {"type":"approval.required","runId":"…","iteration":3,"tool":"knowledge_store","arguments":{"text":"…"}}
 approve
@@ -139,7 +139,7 @@ approve
 {"type":"decision","iteration":4,"action":{"type":"tool_call","name":"readiness_check","arguments":{…}}}
 {"type":"tool.started","iteration":4,"name":"readiness_check"}
 {"type":"tool.completed","iteration":4,"name":"readiness_check","durationMs":0.004,"result":{"evidence_items":3,"ready":true,…}}
-{"type":"decision","iteration":5,"action":{"type":"final","content":"…Retrieved from the local knowledge base (local IDs, not web links):\n- guide/campus-card: …"}}
+{"type":"decision","iteration":5,"action":{"type":"final","content":"…Retrieved from the local knowledge base (local IDs, not web links):\n- guide/vpn-access: …"}}
 {"type":"run.completed","iterations":5,"answer":"…"}
 ```
 
@@ -150,7 +150,7 @@ Python side (a virtualenv with `requirements.txt` is enough):
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m agent_researcher.cli --task "How do I replace a lost campus card?" --interactive
+.\.venv\Scripts\python.exe -m agent_researcher.cli --task "How do I request VPN access?" --interactive
 ```
 
 The CLI asks for approval on stdin when it reaches `knowledge_store`; type
@@ -215,7 +215,7 @@ default). No code change is required:
 ```powershell
 Copy-Item .env.example .env      # then fill AGENT_LLM_API_KEY
 .\.venv\Scripts\python.exe -m agent_researcher.cli --check-llm
-.\.venv\Scripts\python.exe -m agent_researcher.cli --task "How do I replace a lost campus card?"
+.\.venv\Scripts\python.exe -m agent_researcher.cli --task "How do I request VPN access?"
 ```
 
 `--check-llm` reports provider, model and latency without printing the key,
@@ -242,10 +242,10 @@ contract, the tool policy, RAG retrieval and the approval gate can be exercised
 without provider credentials. A hosted planner ships behind the configuration
 above, but it is not configured by default.
 
-- **No live web search.** The run does not search the internet or fetch campus
+- **No live web search.** The run does not search the internet or fetch company
   pages; the page-fetching module stays available as a separate runtime
   component. Answers are a structured outline from local notes, not verified
-  campus-office policy.
+  IT policy.
 - **Deterministic workflow by default.** The built-in planner calls a fixed
   sequence of five tools; it is not an autonomous researcher. The hosted
   planner picks between the same tools and validates its choice, but the
@@ -254,8 +254,8 @@ above, but it is not configured by default.
   (Python) live in memory; a server or container restart ends running runs
   and does not resume them from a checkpoint.
 - **Small local knowledge base.** Retrieval reads a local SQLite store seeded
-  with a few campus service notes, plus notes a human approved in earlier runs.
-- **Sources are local identifiers.** `guide/campus-card` and similar values are
+  with a few IT runbook notes, plus notes a human approved in earlier runs.
+- **Sources are local identifiers.** `guide/vpn-access` and similar values are
   document IDs in that store, not URLs.
 - **Search before write.** The default flow queries the store before writing,
   so the answer does not cite the note the same run just stored. Retrieval

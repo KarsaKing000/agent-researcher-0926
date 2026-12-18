@@ -378,7 +378,7 @@ export function App() {
               id="research-topic"
               rows={5}
               maxLength={500}
-              placeholder="For example: How do I replace a lost campus card?"
+              placeholder="For example: How do I request VPN access?"
               value={task}
               onChange={(change) => setTask(change.target.value)}
               disabled={running}

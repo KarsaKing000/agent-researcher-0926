@@ -21,15 +21,15 @@ flowchart LR
 
 ## Product scenario
 
-The runtime is the reusable part; the built-in example task is a campus service
-knowledge base. A student asks how to replace a campus card, report a dorm
-fault or apply for a scholarship, and follows the run in the web workspace.
-The Python runtime provides separate building blocks for reading a supplied
-page and searching previously stored notes.
+The runtime is the reusable part; the built-in example task is an internal IT
+service desk knowledge base. An employee asks how to request VPN access, reset
+a password or order a laptop, and follows the run in the web workspace. The
+Python runtime provides separate building blocks for reading a supplied page
+and searching previously stored notes.
 
 The TypeScript web demo currently uses a deterministic planner and a local
 preview tool. Its outline is generic: the default API does not browse for
-current campus policy, call a hosted model, or invoke the Python RAG runtime.
+current IT policy, call a hosted model, or invoke the Python RAG runtime.
 
 ## Request flow
 
