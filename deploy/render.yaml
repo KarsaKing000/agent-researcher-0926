@@ -2,8 +2,7 @@ services:
   - type: web
     name: agent-researcher-api
     runtime: docker
-    rootDir: typescript_agent
-    dockerfilePath: ./Dockerfile
+    dockerfilePath: ./typescript_agent/Dockerfile
     dockerContext: .
     healthCheckPath: /health
     envVars:

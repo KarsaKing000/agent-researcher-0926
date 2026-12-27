@@ -12,7 +12,7 @@ from typing import Any, Callable
 class MCPServer:
     """Expose registered tools through the core MCP JSON-RPC methods."""
 
-    protocol_version = "2024-11-05"
+    protocol_version = "2025-06-18"
 
     def __init__(self, registry, name: str = "agent-researcher"):
         self.registry = registry
@@ -115,7 +115,7 @@ class MCPClient:
         return response.get("result")
 
     def initialize(self) -> dict[str, Any]:
-        return self.request("initialize", {"protocolVersion": "2024-11-05"})
+        return self.request("initialize", {"protocolVersion": "2025-06-18"})
 
     def list_tools(self) -> list[dict[str, Any]]:
         return self.request("tools/list")["tools"]
@@ -128,3 +128,18 @@ class MCPClient:
         if result.get("isError"):
             raise RuntimeError(result.get("content", "MCP tool failed"))
         return result.get("structuredContent", {})
+
+
+def build_demo_server(name: str = "agent-researcher") -> MCPServer:
+    """Expose the four CLI demo tools over MCP stdio."""
+    from agent_researcher.cli import demo_tools, open_knowledge
+    from agent_researcher.registry import ToolRegistry
+
+    memory, pipeline = open_knowledge()
+    registry = ToolRegistry()
+    registry.register_many(demo_tools(pipeline=pipeline, memory=memory))
+    return MCPServer(registry, name=name)
+
+
+if __name__ == "__main__":
+    build_demo_server().serve_stdio()

@@ -9,7 +9,7 @@
     "build": "npm run build:ts && vite build --config vite.config.ts",
     "preview": "vite preview --config vite.config.ts",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build:ts && node --test dist/src/agent.test.js",
+    "test": "npm run build:ts && node --test dist/src/agent.test.js dist/src/python-agent.test.js",
     "start": "node dist/src/main.js"
   },
   "dependencies": {

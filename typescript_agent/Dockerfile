@@ -1,20 +1,33 @@
-FROM node:24-alpine AS build
+FROM node:24-bookworm-slim AS build
 
-WORKDIR /app
-COPY package*.json ./
+WORKDIR /app/typescript_agent
+COPY typescript_agent/package*.json ./
 RUN npm ci
-COPY . .
+COPY typescript_agent/ ./
 RUN npm run build
 
-FROM node:24-alpine AS runtime
+FROM node:24-bookworm-slim AS runtime
 
 WORKDIR /app
-ENV NODE_ENV=production
-ENV HOST=0.0.0.0
-ENV PORT=3000
-COPY package*.json ./
-RUN npm ci --omit=dev
-COPY --from=build /app/dist ./dist
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=3000 \
+    AGENT_RESEARCHER_ROOT=/app \
+    AGENT_RESEARCHER_PYTHON=/opt/venv/bin/python \
+    AGENT_KNOWLEDGE_DB=/app/.agent-knowledge/demo.sqlite3
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 python3-venv \
+ && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt ./
+RUN python3 -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
+COPY agent_researcher ./agent_researcher
+RUN mkdir -p /app/.agent-knowledge
+
+COPY typescript_agent/package*.json ./typescript_agent/
+RUN npm ci --omit=dev --prefix ./typescript_agent
+COPY --from=build /app/typescript_agent/dist ./typescript_agent/dist
 
 EXPOSE 3000
-CMD ["node", "dist/src/main.js"]
+CMD ["node", "/app/typescript_agent/dist/src/main.js"]

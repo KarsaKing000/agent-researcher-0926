@@ -1,0 +1,15 @@
+.git
+.github
+.venv
+venv
+__pycache__
+.pytest_cache
+.agent-knowledge
+pytest-of-*
+output
+tmp
+node_modules
+typescript_agent/node_modules
+typescript_agent/dist
+*.log
+.env
